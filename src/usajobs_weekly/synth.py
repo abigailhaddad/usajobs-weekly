@@ -174,7 +174,12 @@ def senior_tech_facts(df: pd.DataFrame, labels: dict[int, str], picks: dict | No
     w = _w(df)
     sup = df["positionTitle"].fillna("").str.contains(SUPERVISORY)
     rem = df["text"].map(remote)
-    first = df["positionLocations"].map(lambda v: (locations(v, 1) or ["not given"])[0])
+    listed = df["positionLocations"].map(lambda v: locations(v, 10_000) or ["not given"])
+    place, weight = [], []
+    for locs, k in zip(listed, w):
+        for loc in locs:
+            place.append(loc)
+            weight.append(int(k))
     counts = "\n".join([
         f"Postings: {int(w.sum())}.",
         f"By kind of work (one label per posting): {label_counts(df, labels)}.",
@@ -182,7 +187,8 @@ def senior_tech_facts(df: pd.DataFrame, labels: dict[int, str], picks: dict | No
         f"By pay plan and top grade: {_counted(df.apply(top_grade, axis=1), w)}.",
         f"Agencies with the most postings: {agency_counts(df)}.",
         f"Remote jobs (the page says 'Remote job Yes'): {int(w[rem.eq('Yes')].sum())}.",
-        f"Most common first-listed location: {_counted(first, w, 5)}."])
+        f"Postings listing each location (a posting can list several): "
+        f"{_counted(pd.Series(place), pd.Series(weight), 5)}."])
     picks = picks or {}
     lines = [digest_line(i + 1, r, (f" | kind: {labels.get(i + 1, 'not labelled')}" if labels else ""))
              + (f"\n    Duty shown in the email: “{picks[r['usajobsControlNumber']]}”"
