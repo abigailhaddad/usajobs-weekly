@@ -26,7 +26,7 @@ TOPICS = {  # key: (Buttondown tag, subject prefix)
     "weird": ("Weird jobs", "Weird federal jobs"),
     "short": ("Blink-and-you-missed-it jobs", "Blink-and-you-missed-it federal jobs"),
     "edits": ("Worst-edited job postings", "Worst-edited federal job postings"),
-    "titles": ("Worst job titles", "Least plain federal job titles"),
+    "titles": ("Still Not Plain Language Job Titles", "Still Not Plain Language Job Titles"),
 }
 
 
