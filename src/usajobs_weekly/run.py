@@ -176,7 +176,11 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=Path("out"))
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--preview-to", action="append", default=[])
+    ap.add_argument("--example", action="store_true",
+                    help="label drafts as examples (subject and edition), so they never count as that week's edition")
     a = ap.parse_args(argv)
+    if a.preview_to and a.mode != "draft":
+        ap.error("--preview-to needs --mode draft (a test copy of a draft, never a send)")
     week = dt.date.fromisoformat(a.week) if a.week else last_full_week(dt.date.today())
     if week.weekday() != 0:
         ap.error("--week must be a Monday")
@@ -198,7 +202,9 @@ def main(argv=None) -> int:
         print(json.dumps({"topic": e["topic"], "count": e["count"], "file": str(a.out / f"{week}_{k}.md")}))
         if a.mode != "dry-run" and e["count"]:
             from topic_mail import send
-            r = send(e["topic"], e["subject"][:250], e["body"], edition=e["edition"], mode=a.mode,
+            subject = ("[Example] " if a.example else "") + e["subject"]
+            edition = e["edition"] + ("-example" if a.example else "")
+            r = send(e["topic"], subject[:250], e["body"], edition=edition, mode=a.mode,
                      preview_to=a.preview_to or None)
             print(json.dumps({"topic": e["topic"], **{x: r.get(x) for x in ("action", "id", "status")}}))
     return 0
