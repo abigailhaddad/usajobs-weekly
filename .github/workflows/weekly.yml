@@ -1,0 +1,53 @@
+# Builds the four USAJobs topic emails for one week. Manual only for now: no schedule until the drafts are approved.
+#
+# Secrets: ANTHROPIC_API_KEY (the LLM steps; without it, add --no-llm), BUTTONDOWN_API_KEY (only for mode draft/send).
+# Mode dry-run (default) writes the emails to out/ and uploads them as a run artifact; nothing goes to Buttondown.
+name: Weekly topics
+
+on:
+  workflow_dispatch:
+    inputs:
+      week:
+        description: "Monday the week starts (blank = last full week)"
+        required: false
+      topics:
+        description: "Comma-separated topics"
+        default: "senior-tech,spc,weird,short"
+      mode:
+        description: "dry-run writes files only; draft saves Buttondown drafts; send emails subscribers"
+        type: choice
+        options: [dry-run, draft, send]
+        default: dry-run
+
+permissions:
+  contents: read
+
+jobs:
+  week:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[test]"
+      - run: pytest -q
+      - name: Build the week
+        run: |
+          ARGS=(--topics "${{ inputs.topics }}" --mode "${{ inputs.mode }}" --out out)
+          if [ -n "${{ inputs.week }}" ]; then ARGS+=(--week "${{ inputs.week }}"); fi
+          usajobs-weekly "${ARGS[@]}" 2> >(tee out-stderr.log >&2)
+      - name: Keep the emails and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: usajobs-weekly-${{ github.run_id }}
+          path: |
+            out/
+            out-stderr.log
+          retention-days: 90
