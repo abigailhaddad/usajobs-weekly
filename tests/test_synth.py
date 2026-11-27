@@ -162,3 +162,37 @@ def test_a_category_count_must_be_that_category_s_own():
     # 2 is in the counts (the total), but cybersecurity's count is 1
     assert "the count for cybersecurity is 1" in check("There are 2 cybersecurity jobs.")
     assert check("There is 1 cybersecurity job, at the Coast Guard.") == []
+
+
+# ── one duty per senior tech job ───────────────────────────────────────────
+
+PAGE = ("Summary Leads the cloud team. Duties Help As a Cloud Engineer you will: Migrates 40 mainframe applications "
+        "to AWS GovCloud for the claims system. Performs other duties as assigned Requirements Help You must have "
+        "experience migrating applications to AWS GovCloud for the claims system. Benefits Help ...")
+
+
+def test_duty_must_be_whole_and_in_the_duties_section():
+    good = "Migrates 40 mainframe applications to AWS GovCloud for the claims system."
+    assert synth.duty_problem(good, PAGE) is None
+    assert synth.duty_problem("Migrates 40 mainframe applications to AWS GovCloud", PAGE) == "ends mid-sentence"
+    assert synth.duty_problem("applications to AWS GovCloud for the claims system.", PAGE) == "starts mid-sentence"
+    assert synth.duty_problem("experience migrating applications to AWS GovCloud for the claims system.", PAGE) \
+        == "not in the Duties section"   # it's in Requirements
+    assert synth.duty_problem("Migrates 40 mainframe apps to AWS GovCloud for the claims system.", PAGE) \
+        == "not word for word in the posting"
+    assert synth.duty_problem("Migrates 40 mainframe applications.", "no sections here") == "not word for word in the posting"
+    assert synth.as_posted("migrates 40 mainframe applications to aws govcloud for the claims system.", PAGE) == good
+
+
+def test_pick_duties_batches_and_maps_back(monkeypatch):
+    seen = []
+
+    def fake(model_cls, system, user, effort, max_tokens=4000):
+        seen.append(user)
+        n = user.count("Duties:")
+        return model_cls(picks=[{"posting": j, "quote": f"pick {j}"} for j in range(1, n + 1)] + [{"posting": 99, "quote": "x"}])
+    monkeypatch.setattr(llm, "_parse", fake)
+    items = [(f"T{i}", "" if i == 2 else f"duties {i}") for i in range(5)]
+    out = llm.pick_duties(items, batch=2)
+    assert len(seen) == 2 and "T2" not in "".join(seen)        # no Duties section: not sent
+    assert sorted(out) == [0, 1, 3, 4] and out[3] == "pick 1"

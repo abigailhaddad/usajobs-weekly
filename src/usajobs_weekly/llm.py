@@ -146,6 +146,42 @@ label, by its number, from this list, using the title and the duties:
 Use "other" only when nothing else fits."""
 
 
+# ── One duty per senior tech job ──────────────────────────────────────────
+
+class DutyPick(BaseModel):
+    posting: int
+    quote: str
+
+
+class DutyPicks(BaseModel):
+    picks: list[DutyPick]
+
+
+DUTY_SYSTEM = """For each federal job posting below, pick the one duty from its Duties section that says most
+specifically what this job does: the systems, missions, scale or tools involved. Skip generic lines that could be
+in any posting ("Performs other duties as assigned", "Serves as a technical expert", "Advises management").
+
+Copy the duty character for character, as one whole sentence or bullet: never shorten, paraphrase, join or fix
+it. A long bullet may be cut only at the end of one of its sentences. Give the posting number with each pick;
+skip a posting whose duties are all generic."""
+
+
+def pick_duties(items: list[tuple[str, str]], batch: int = 15) -> dict[int, str]:
+    """items: (title, Duties section). {index into items: Claude's pick}, unchecked (synth.duty_problem checks
+    each). Postings with no Duties section are skipped."""
+    out = {}
+    duties = [d for _, d in items]
+    todo = [i for i, d in enumerate(duties) if d]
+    for k in range(0, len(todo), batch):
+        part = todo[k:k + batch]
+        user = "\n\n".join(f"[{j + 1}] {items[i][0]}\nDuties: {duties[i][:6000]}" for j, i in enumerate(part))
+        r = _parse(DutyPicks, DUTY_SYSTEM, user, effort="low", max_tokens=6000)
+        for p in r.picks:
+            if 1 <= p.posting <= len(part) and part[p.posting - 1] not in out:
+                out[part[p.posting - 1]] = p.quote.strip()
+    return out
+
+
 # ── Opening sentences ─────────────────────────────────────────────────────
 
 class Mention(BaseModel):

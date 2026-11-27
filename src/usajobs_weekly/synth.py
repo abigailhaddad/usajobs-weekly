@@ -38,15 +38,52 @@ SUPERVISORY = re.compile(r"\b(?:supv|supvy|supervisory|supervisor)\b", re.I)
 REMOTE = re.compile(r"\bRemote job (Yes|No)\b")
 
 
-def duties(text, n: int = 600) -> str:
-    """The start of the Duties section of the page text ("Duties Help … Requirements Help")."""
+def duties_section(text) -> str:
+    """The Duties section of the scraped page text: after "Duties Help", before "Requirements Help" (the next
+    section, conditions of employment and qualifications). Empty when either marker is missing."""
     t = str(text or "")
     a = t.find(" Duties Help ")
-    if a < 0:
-        return ""
-    b = t.find(" Requirements Help ", a)
-    d = t[a + len(" Duties Help "): b if b > 0 else a + 4000].strip()
+    b = t.find(" Requirements Help ", a + 1) if a >= 0 else -1
+    return t[a + len(" Duties Help "): b].strip() if a >= 0 and b > a else ""
+
+
+def duties(text, n: int = 600) -> str:
+    """The start of the Duties section."""
+    d = duties_section(text)
     return d if len(d) <= n else d[:n].rsplit(" ", 1)[0] + " …"
+
+
+def as_posted(quote: str, text) -> str:
+    """The quote as the posting writes it (its own capitals and punctuation), when found directly."""
+    q = re.sub(r"\s+", " ", quote.strip().strip("“”\""))
+    flat = re.sub(r"\s+", " ", duties_section(text))
+    i = flat.lower().find(q.lower())
+    return flat[i:i + len(q)] if i >= 0 else q
+
+
+def duty_problem(quote: str, text) -> str | None:
+    """Why a picked duty can't be shown, or None. It must be word for word in the posting (llm.quote_in,
+    30 characters or more), inside the Duties section, and a whole sentence or bullet: starting with a capital
+    letter after a space, and ending with punctuation or just before the next capitalized bullet."""
+    from .llm import norm, quote_in
+    if not quote_in(quote, str(text or ""), min_len=30):
+        return "not word for word in the posting"
+    sec = duties_section(text)
+    if not quote_in(quote, sec, min_len=30):
+        return "not in the Duties section"
+    q = re.sub(r"\s+", " ", quote.strip().strip("“”\""))
+    flat = re.sub(r"\s+", " ", sec)
+    i = flat.lower().find(q.lower())
+    if i < 0:  # found only after normalizing curly quotes; check the boundaries on the normalized text
+        flat, q = norm(flat), norm(q)
+        i = flat.find(q)
+    after = flat[i + len(q):]
+    first = quote.strip().strip("“”\"")[:1]
+    if not (first.isupper() or first.isdigit()) or (i > 0 and not flat[i - 1].isspace()):
+        return "starts mid-sentence"
+    if not (q[-1] in ".;:!?)" or after == "" or re.match(r" [A-Z•\-]", after, re.I if q.islower() else 0)):
+        return "ends mid-sentence"
+    return None
 
 
 def locations(v, n: int = 3) -> list[str]:
@@ -127,7 +164,7 @@ def agency_counts(df: pd.DataFrame, top: int = 6) -> str:
     return _counted(df["hiringAgencyName"].fillna(df["hiringDepartmentName"]).fillna("not given"), _w(df), top)
 
 
-def senior_tech_facts(df: pd.DataFrame, labels: dict[int, str]) -> tuple[str, str]:
+def senior_tech_facts(df: pd.DataFrame, labels: dict[int, str], picks: dict | None = None) -> tuple[str, str]:
     w = _w(df)
     sup = df["positionTitle"].fillna("").str.contains(SUPERVISORY)
     rem = df["text"].map(remote)
@@ -140,7 +177,10 @@ def senior_tech_facts(df: pd.DataFrame, labels: dict[int, str]) -> tuple[str, st
         f"Agencies with the most postings: {agency_counts(df)}.",
         f"Remote jobs (the page says 'Remote job Yes'): {int(w[rem.eq('Yes')].sum())}.",
         f"Most common first-listed location: {_counted(first, w, 5)}."])
+    picks = picks or {}
     lines = [digest_line(i + 1, r, (f" | kind: {labels.get(i + 1, 'not labelled')}" if labels else ""))
+             + (f"\n    Duty shown in the email: “{picks[r['usajobsControlNumber']]}”"
+                if r["usajobsControlNumber"] in picks else "")
              for i, (_, r) in enumerate(df.iterrows())]
     return counts, "\n".join(lines)
 

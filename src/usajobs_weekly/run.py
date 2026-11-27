@@ -53,14 +53,30 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
     if key == "senior-tech":
         df = sel.collapse(sel.senior_tech(wk))
         n = int(df["copies"].sum())
-        sections = [(a, [render.line(r) for _, r in g.iterrows()]) for a, g in render.by_agency(df)]
+        duty = {}  # control number -> one duty quoted from that posting's Duties section, checked in code
+        if use_llm and n:
+            secs = [synth.duties_section(t) for t in df["text"]]
+            picks = llm.pick_duties(list(zip(df["positionTitle"].astype(str), secs)))
+            missing = []
+            for i, (cn, t) in enumerate(zip(df["usajobsControlNumber"], df["text"])):
+                why = ("no Duties section" if not secs[i] else "no pick" if i not in picks
+                       else synth.duty_problem(picks[i], t))
+                if why:
+                    missing.append({"posting": cn, "reason": why, "pick": picks.get(i)})
+                else:
+                    duty[cn] = synth.as_posted(picks[i], t)
+            log({"duty_quotes": {"shown": len(duty), "jobs": len(df), "missing": missing}})
+        sections = [(a, [render.line(r, "", f"“{duty[r['usajobsControlNumber']]}”"
+                                      if r["usajobsControlNumber"] in duty else None) for _, r in g.iterrows()])
+                    for a, g in render.by_agency(df)]
         if use_llm and n:
             _, d0 = synth.senior_tech_facts(df, {})
             labels = llm.classify(d0, synth.SENIOR_TECH_KINDS, "the main kind of tech work")
-            counts, digest = synth.senior_tech_facts(df, labels)
+            counts, digest = synth.senior_tech_facts(df, labels, duty)
             intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
         how = ("GS-14 and up (top of the advertised grade range) or a senior pay plan (ES, SL, ST, IE, EX), in "
-               "series 2210, 1550, 0854, 1560 or 1515, opened this week.")
+               "series 2210, 1550, 0854, 1560 or 1515, opened this week. Under each job, one duty Claude picked from "
+               "the posting's Duties section, quoted word for word (checked in code against the posting).")
     elif key == "short":
         df = sel.collapse(sel.short_window(wk))
         n = int(df["copies"].sum())
