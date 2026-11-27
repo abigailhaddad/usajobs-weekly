@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import data, render
+from . import data, posts, render
 from . import select as sel
 
 TOPICS = {  # key: (Buttondown tag, subject prefix)
@@ -215,6 +215,9 @@ def main(argv=None) -> int:
             r = send(e["topic"], subject[:250], e["body"], edition=edition, mode=a.mode,
                      preview_to=a.preview_to or None)
             print(json.dumps({"topic": e["topic"], **{x: r.get(x) for x in ("action", "id", "status")}}))
+            if a.mode == "send" and not a.example and posts.was_sent(r):
+                p = posts.write_post(Path("."), e["topic"], k, e["edition"], e["subject"], e["body"])
+                print(json.dumps({"post": str(p)}))
     return 0
 
 
