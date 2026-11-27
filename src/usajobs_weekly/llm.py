@@ -166,6 +166,10 @@ it. A long bullet may be cut only at the end of one of its sentences. Give the p
 skip a posting whose duties are all generic."""
 
 
+MUST_PICK = ("\n\nThis time there is one posting, and every job must show a duty: pick the most specific one it has, "
+             "even if all its duties are fairly general. Same copying rules.")
+
+
 def pick_duties(items: list[tuple[str, str]], batch: int = 15) -> dict[int, str]:
     """items: (title, Duties section). {index into items: Claude's pick}, unchecked (synth.duty_problem checks
     each). Postings with no Duties section are skipped."""
@@ -181,7 +185,8 @@ def pick_duties(items: list[tuple[str, str]], batch: int = 15) -> dict[int, str]
                 out[part[p.posting - 1]] = p.quote.strip()
     # A batch sometimes leaves a posting out; ask again for each one on its own.
     for i in [i for i in todo if i not in out]:
-        r = _parse(DutyPicks, DUTY_SYSTEM, f"[1] {items[i][0]}\nDuties: {duties[i][:6000]}", effort="low", max_tokens=1500)
+        r = _parse(DutyPicks, DUTY_SYSTEM + MUST_PICK, f"[1] {items[i][0]}\nDuties: {duties[i][:6000]}",
+                   effort="low", max_tokens=1500)
         if r.picks:
             out[i] = r.picks[0].quote.strip()
     return out
