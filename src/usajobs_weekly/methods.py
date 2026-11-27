@@ -18,20 +18,31 @@ COMMON = ("Every posting is checked against its live usajobs.gov page before an 
           "sentence that fails is dropped. Data: the USAJobs Historical API and announcement pages, mirrored at "
           "huggingface.co/datasets/abigailhaddad/usajobs-scraping. Code: github.com/abigailhaddad/usajobs-weekly.")
 
+PAY = ("Other pay systems: a grade or band counts only if its lowest GS equivalent reaches the cutoff (an "
+       "AcqDemo NH-04 band, GS-14 to GS-15, counts as GS-14), from a crosswalk citing the official document for "
+       "each plan (DoD acquisition and laboratory demonstration projects, NNSA, Commerce/NIST, FAA, IRS, NGA, "
+       "CFPB, SEC, the courts and others; laboratories are matched by agency, since the same band letters mean "
+       "different grades at different labs). TSA SV postings count by the GS equivalent the posting itself "
+       "states. Pay systems with no grade equivalence (wage grades, VA Title 38, non-appropriated funds, "
+       "administratively determined pay and others) count only if the bottom of the advertised annual salary "
+       "is at least the 2026 GS step-1 rate for the cutoff grade in the posting's locality pay area (the "
+       "lowest such rate when several locations are listed; Rest of U.S. when the location can't be placed). "
+       "Postings on plans with no crosswalk entry and no stated equivalent aren't included.")
+
 METHODS = {
     "senior-tech": (
-        "Postings opened this week at GS-15 and up (top of the advertised grade range), the equivalent grade "
-        "or band in another pay system (DoD demonstration projects, NNSA, FAA and others, from a crosswalk "
-        "that cites a source for each), or a senior pay plan (ES, SL, ST, IE, EX), in series 2210 (IT), 1550 (computer science), 0854 (computer engineering), 1560 "
-        "(data science) or 1515 (operations research). Identical postings (same title, agency and grade) are "
-        "listed once, with the number of copies. Under each of the first 15 jobs is one duty Claude picked from "
-        "the posting's Duties section, quoted word for word and checked in code against that section."),
+        "Postings opened this week at GS-15 and up (top of the advertised grade range), the equivalent in "
+        "another pay system, or a senior pay plan (ES, SL, ST, IE, EX), in series 2210 (IT), 1550 (computer "
+        "science), 0854 (computer engineering), 1560 (data science) or 1515 (operations research). " + PAY + " "
+        "Identical postings (same title, agency and grade) are listed once, with the number of copies. Under "
+        "each of the first 15 jobs is one duty Claude picked from the posting's Duties section, quoted word for "
+        "word and checked in code against that section."),
     "short": (
-        "Postings opened this week at GS-14 and up (or the equivalent in another pay system, from the same "
-        "crosswalk), any hiring path, open for applications 2 days or less, "
-        "counting from the open date to the posted close date or, when USAJobs shows an earlier expiration, "
-        "that date (an earlier expiration is how an early closure shows up). Postings whose USAJobs expiration "
-        "date is before their open date are left out: they closed early, but when is unknown."),
+        "Postings opened this week at GS-14 and up (or the equivalent in another pay system), any hiring path, "
+        "open for applications 2 days or less, counting from the open date to the posted close date or, when "
+        "USAJobs shows an earlier expiration, that date (an earlier expiration is how an early closure shows "
+        "up). Postings whose USAJobs expiration date is before their open date are left out: they closed "
+        "early, but when is unknown. " + PAY),
     "weird": (
         "Postings opened this week in an occupational series that was posted fewer than 10 times in the 365 "
         "days before the week. The line under each job is written by Claude from the posting's duties and "
