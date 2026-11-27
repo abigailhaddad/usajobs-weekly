@@ -1,0 +1,155 @@
+"""Rules, checks and rendering, with no network and no API key."""
+import json
+
+import pandas as pd
+import pytest
+
+from usajobs_weekly import llm, render
+from usajobs_weekly import select as sel
+
+
+def post(cn, title="Job", series=("0343",), plan="GS", lo="12", hi="13", status="Accepting applications",
+         opened="2026-11-16", close="2026-11-30", expire="2026-11-30", text="", agency="Agency A"):
+    return {"usajobsControlNumber": str(cn), "positionTitle": title, "hiringAgencyName": agency,
+            "hiringDepartmentName": "Dept", "payScale": plan, "minimumGrade": lo, "maximumGrade": hi,
+            "jobCategories": json.dumps([{"series": s} for s in series]), "positionOpeningStatus": status,
+            "positionOpenDate": opened, "positionCloseDate": close, "positionExpireDate": expire,
+            "text": text, "hiringPaths": "[]"}
+
+
+def frame(*rows):
+    return pd.DataFrame(list(rows))
+
+
+# ── senior tech ────────────────────────────────────────────────────────────
+
+def test_senior_tech_edges():
+    df = frame(post(1, series=("2210",), lo="13", hi="14"),          # range reaching 14 counts
+               post(2, series=("2210",), lo="12", hi="13"),          # tops out at 13
+               post(3, series=("0343",), lo="15", hi="15"),          # not a tech series
+               post(4, series=("0343", "1560"), plan="ES", lo="00", hi="00"),  # any tech series, senior plan
+               post(5, series=("1550",), plan="NH", lo="04", hi="04"))         # other pay plans not counted
+    assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["1", "4"]
+
+
+# ── short window ───────────────────────────────────────────────────────────
+
+def test_short_window_counts_early_closure_and_skips_cancelled_and_low_grades():
+    df = frame(post(1, lo="13", hi="13", close="2026-11-18"),                        # 2 days
+               post(2, lo="13", hi="13", close="2026-11-20"),                        # exactly 4: out
+               post(3, lo="14", hi="14", close="2026-12-10", expire="2026-11-17"),   # closed early after 1 day
+               post(4, lo="13", hi="13", close="2026-11-17", status="Job canceled"), # cancelled: out
+               post(5, lo="11", hi="12", close="2026-11-17"))                        # GS-12: out
+    out = sel.short_window(df)
+    assert list(out["usajobsControlNumber"]) == ["1", "3"]
+    assert list(out["open_days"]) == [2, 1] and list(out["closed_early"]) == [False, True]
+
+
+# ── weird jobs ─────────────────────────────────────────────────────────────
+
+def test_weird_jobs_uses_the_rarest_series_and_the_cutoff():
+    history = frame(*([post(f"h{i}", series=("0343",)) for i in range(50)]
+                      + [post(f"c{i}", series=("4300",)) for i in range(3)]
+                      + [post(f"d{i}", series=("5000",)) for i in range(10)]))
+    counts = sel.rare_series_counts(history)
+    df = frame(post(1, title="Cobbler", series=("0343", "4300")), post(2, series=("5000",)),
+               post(3, series=("9999",)))
+    out = sel.weird_jobs(df, counts)
+    assert list(out["usajobsControlNumber"]) == ["1", "3"]       # 10 postings is not rare; never-seen is
+    assert list(out["rare_series"]) == ["4300", "9999"] and list(out["prior_year_count"]) == [3, 0]
+
+
+# ── Schedule Policy/Career net ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "This is a Schedule Policy/Career position.",
+    "As a condition of employment, this role is in Schedule P/C of the excepted service.",
+    "you will be serving in a position in Schedule Policy / Career",
+    "This position is in Schedule Policy-Career.",
+    "Sched. P/C appointment",
+    "This is a policy-influencing position.",
+    "of a confidential, policy-determining character",
+])
+def test_spc_net_catches_the_spellings_seen(text):
+    assert len(sel.spc_candidates(frame(post(1, text=text)))) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Exercising important policy-making, policy-determining, or other executive functions",   # SES boilerplate
+    "If you are currently serving in a Schedule P/C position and previously held a competitive appointment",
+])
+def test_the_net_also_catches_boilerplate_for_the_llm_to_rule_out(text):
+    assert len(sel.spc_candidates(frame(post(1, text=text)))) == 1
+
+
+def test_the_net_ignores_unrelated_text_and_the_audit_reports_new_spellings():
+    df = frame(post(1, text="Develops agency policy and career development programs."),
+               post(2, text="This is a Schedule PC role."))
+    assert sel.spc_candidates(df).empty
+    assert [cn for cn, _ in sel.spc_audit_misses(df)] == ["2"]
+
+
+# ── checks on what the LLM writes ──────────────────────────────────────────
+
+def test_quote_check_tolerates_whitespace_case_and_curly_quotes_only():
+    text = "The incumbent   serves in the Department’s Office.\nThis is a Schedule Policy/Career position."
+    assert llm.quote_in("this is a schedule policy/career position", text)
+    assert llm.quote_in("The incumbent serves in the Department's Office.", text)
+    assert not llm.quote_in("This is a Schedule Policy/Career job.", text)
+    assert not llm.quote_in("Schedule", text)       # too short to prove anything
+
+
+def fake_parse(result):
+    def f(model_cls, system, user, effort, max_tokens=4000):
+        return model_cls(**result)
+    return f
+
+
+def test_spc_verdict_without_a_real_quote_is_dropped(monkeypatch):
+    monkeypatch.setattr(llm, "_parse", fake_parse({"verdict": "position_is_schedule_pc",
+                                                   "quote": "This position is in Schedule Policy/Career.",
+                                                   "what_the_job_does": "Advises."}))
+    assert llm.classify_spc("T", "A", "ctx", "The job advises the Secretary.") is None
+    assert llm.classify_spc("T", "A", "ctx", "This position is in Schedule Policy/Career. Advises.").verdict \
+        == "position_is_schedule_pc"
+
+
+def test_intro_with_an_invented_number_is_dropped(monkeypatch):
+    facts = "Senior tech jobs: 86 this week. Previous weeks: 58, 49, 44, 75."
+    monkeypatch.setattr(llm, "_parse", fake_parse({"paragraph": "86 postings, up from 58 and the most in 12 weeks."}))
+    assert llm.intro("Senior tech", facts) is None
+    monkeypatch.setattr(llm, "_parse", fake_parse({"paragraph": "86 senior tech postings, up from 58 last week."}))
+    assert llm.intro("Senior tech", facts) == "86 senior tech postings, up from 58 last week."
+
+
+def test_numbers_reads_commas_and_decimals():
+    assert llm.numbers("1,037 notices, 4.5 days, GS-15") == {"1037", "4.5", "15"}
+
+
+# ── rendering ──────────────────────────────────────────────────────────────
+
+def test_lines_link_the_posting_and_escape_markdown():
+    r = post(893638600, title="IT Specialist (INFOSEC) *Direct Hire*", lo="14", hi="15")
+    s = render.line(r, " — open 2 days")
+    assert s.startswith("- [IT Specialist (INFOSEC) \\*Direct Hire\\*](https://www.usajobs.gov/job/893638600)")
+    assert "GS-14–15 — open 2 days" in s
+
+
+def test_week_label_across_months():
+    import datetime as dt
+    assert render.week_label(dt.date(2026, 11, 30)) == "November 30 – December 6, 2026"
+    assert render.week_label(dt.date(2026, 11, 16)) == "November 16–22, 2026"
+
+
+def test_collapse_counts_identical_postings_and_keeps_different_grades():
+    df = frame(post(1, title="Forklift Operator Leader"), post(2, title="FORKLIFT OPERATOR LEADER "),
+               post(3, title="Forklift Operator Leader", lo="5", hi="5"), post(4, title="Other"))
+    out = sel.collapse(df)
+    assert list(out["usajobsControlNumber"]) == ["1", "3", "4"] and list(out["copies"]) == [2, 1, 1]
+    assert "(2 postings)" in render.line(out.iloc[0])
+
+
+def test_audit_skips_policies_then_career_but_flags_joined_forms():
+    df = frame(post(1, text="rules, regulations, and policies. Career Transition Assistance Plan"),
+               post(2, text="Human Capital/ Policy & Career Programs"))
+    assert [cn for cn, _ in sel.spc_audit_misses(df)] == ["2"]

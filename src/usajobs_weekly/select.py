@@ -1,0 +1,143 @@
+"""The rules that pick each topic's postings out of one week. Pure functions on a DataFrame.
+
+Fields that look useful but aren't: teleworkEligible is "N" on every row and whoMayApply is always
+null (checked 2026-11-27), so nothing here reads them.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+import pandas as pd
+
+TECH_SERIES = {"2210", "1550", "0854", "1560", "1515"}
+GS_LIKE = {"GS", "GG", "GL", "GM"}
+SENIOR_PLANS = {"ES", "SL", "ST", "IE", "EX"}
+
+
+def series(v) -> list[str]:
+    """Series codes from jobCategories (a JSON string or list of {"series": "2210"})."""
+    if v is None or (isinstance(v, float) and pd.isna(v)):
+        return []
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            return []
+    return [str(x.get("series")) for x in v if isinstance(x, dict) and x.get("series")]
+
+
+def grade(v) -> int | None:
+    try:
+        return int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _day(s: pd.Series) -> pd.Series:
+    return pd.to_datetime(s.astype(str).str[:10], errors="coerce")
+
+
+def senior_tech(df: pd.DataFrame) -> pd.DataFrame:
+    """GS-14 and up (top of the advertised range) or a senior pay plan, in a tech series."""
+    tech = df["jobCategories"].map(lambda v: bool(TECH_SERIES & set(series(v))))
+    gs_senior = df["payScale"].isin(GS_LIKE) & df["maximumGrade"].map(grade).fillna(0).ge(14)
+    return df[tech & (gs_senior | df["payScale"].isin(SENIOR_PLANS))]
+
+
+def open_days(df: pd.DataFrame) -> pd.Series:
+    """Days a posting was actually open: to its close date, or its expire date when that is earlier.
+    An expire date before the close date is how an early closure shows up (checked on 3 postings whose
+    live pages said "This job announcement has closed" while the close date was still ahead)."""
+    o, c, x = _day(df["positionOpenDate"]), _day(df["positionCloseDate"]), _day(df["positionExpireDate"])
+    return (pd.concat([c, x], axis=1).min(axis=1) - o).dt.days
+
+
+def closed_early(df: pd.DataFrame) -> pd.Series:
+    return _day(df["positionExpireDate"]) < _day(df["positionCloseDate"])
+
+
+def short_window(df: pd.DataFrame, max_days: int = 4, min_grade: int = 13) -> pd.DataFrame:
+    """Open fewer than max_days, GS-13 and up, not cancelled. Any hiring path."""
+    d = open_days(df)
+    gs = df["payScale"].isin(GS_LIKE) & df["maximumGrade"].map(grade).fillna(0).ge(min_grade)
+    out = df[d.lt(max_days) & gs & ~df["positionOpeningStatus"].eq("Job canceled")].copy()
+    out["open_days"] = d[out.index].astype(int)
+    out["closed_early"] = closed_early(out)
+    return out
+
+
+def rare_series_counts(history: pd.DataFrame) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for v in history["jobCategories"]:
+        for s in set(series(v)):
+            counts[s] = counts.get(s, 0) + 1
+    return counts
+
+
+def weird_jobs(df: pd.DataFrame, counts: dict[str, int], below: int = 10) -> pd.DataFrame:
+    """Postings in a series posted fewer than `below` times in the prior year."""
+    def rarest(v):
+        ss = series(v)
+        return min(((counts.get(s, 0), s) for s in ss), default=(None, None))
+    r = df["jobCategories"].map(rarest)
+    out = df[r.map(lambda t: t[0] is not None and t[0] < below)].copy()
+    out["rare_series"] = r[out.index].map(lambda t: t[1])
+    out["prior_year_count"] = r[out.index].map(lambda t: t[0])
+    return out
+
+
+# Schedule Policy/Career. A wide net on purpose; the LLM then reads each hit in context (llm.py), because
+# the same words also appear in eligibility lines ("if you are currently serving in a Schedule P/C
+# position"), SES boilerplate ("policy-making, policy-determining, or other executive functions") and
+# Schedule C notices. Spellings seen in Sep-Nov 2026: "Schedule Policy/Career", "Schedule P/C",
+# "policy-influencing", "confidential, policy-determining".
+SPC_NET = re.compile(
+    r"sched(?:ule|\.)?\s*[-:]?\s*(?:p\s*/\s*c\b|p\.\s*c\.|policy\s*(?:[/\\\-–—&+]|and|or)?\s*career)"
+    r"|policy\s*/\s*career"
+    r"|policy[\s\-–—]*influenc\w*"
+    r"|confidential\s*,?\s*(?:or\s+)?policy[\s\-–—]*(?:determin|mak|advoc)\w*"
+    r"|policy[\s\-–—]*determining",
+    re.I)
+# Looser still: anything here that SPC_NET misses is printed in the run log, so a new spelling is noticed.
+SPC_AUDIT = re.compile(r"policy\s*[/\\&+\-–—]\s*career|sched\w*\W{0,4}p\W{0,2}c\b|schedule\s+[fg]\b", re.I)
+
+
+def _norm(t) -> str:
+    return re.sub(r"\s+", " ", str(t or ""))
+
+
+def spc_candidates(df: pd.DataFrame, context: int = 300) -> pd.DataFrame:
+    """Postings whose title or text matches SPC_NET, with the text around each match for the LLM."""
+    rows = []
+    for i, r in df.iterrows():
+        t = _norm(r["positionTitle"]) + " \n " + _norm(r["text"])
+        spans = [t[max(0, m.start() - context): m.end() + context] for m in SPC_NET.finditer(t)]
+        if spans:
+            rows.append((i, " … ".join(spans[:4])))
+    out = df.loc[[i for i, _ in rows]].copy()
+    out["spc_context"] = [c for _, c in rows]
+    return out
+
+
+def spc_audit_misses(df: pd.DataFrame) -> list[tuple[str, str]]:
+    """(control number, matched text) for loose-pattern hits that SPC_NET did not catch."""
+    out = []
+    for _, r in df.iterrows():
+        t = _norm(r["positionTitle"]) + " \n " + _norm(r["text"])
+        if SPC_NET.search(t):
+            continue
+        m = SPC_AUDIT.search(t)
+        if m:
+            out.append((str(r["usajobsControlNumber"]), t[max(0, m.start() - 80): m.end() + 80]))
+    return out
+
+
+def collapse(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per identical posting (same title, agency, grade range): agencies often post the same job
+    several times (e.g. once per hiring path). Keeps the first and counts the rest in `copies`."""
+    key = (df["positionTitle"].fillna("").str.strip().str.lower() + "|" + df["hiringAgencyName"].fillna("")
+           + "|" + df["payScale"].fillna("") + df["minimumGrade"].astype(str) + "-" + df["maximumGrade"].astype(str))
+    out = df.assign(_k=key).groupby("_k", sort=False, as_index=False).head(1).copy()
+    out["copies"] = key.value_counts()[out["_k"]].to_numpy()
+    return out.drop(columns="_k")
