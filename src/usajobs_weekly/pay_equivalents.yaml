@@ -1,22 +1,27 @@
 # GS-grade equivalents for pay plans other than the General Schedule, for topics with a GS cutoff
-# (senior tech: GS-15 and up; blink: GS-14 and up). select.gs_equivalent() reads this.
+# (senior tech: GS-15 and up; blink: GS-14 and up). select.gs_range() / gs_equivalent() read this.
 #
-# Each plan maps its grade/band/level (as USAJobs writes it in maximumGrade, "04" read as "4") to the HIGHEST
-# GS grade it is equivalent to; "senior" means above GS-15 (SES-level). A band covering GS-14 and GS-15 maps to
-# 15; the comments mark every band that STRADDLES a cutoff (covers 13 and 14, or 14 and 15), because counting
-# it at its top decides whether its postings are in. A plan or grade not listed here is not counted as
-# equivalent to anything, and the run log lists the ones it saw, so gaps are visible.
+# Each plan maps its grade/band/level (as USAJobs writes it in maximumGrade, "04" read as "4") to the GS grades
+# it is equivalent to: a single grade (14), or [low, high] for a band that covers several (AcqDemo NH-4 is
+# [14, 15]); "senior" means above GS-15 (SES-level). A posting counts toward a cutoff only if the band's LOW end
+# is at or above it (the user's rule, 2026-11-27): a [14, 15] band counts for Blink (14) but not Senior tech
+# (15); a [13, 14] band counts for neither. Comments mark every band that STRADDLES a cutoff. A plan or grade
+# not listed here is not counted, and the run log lists the ones it saw, so gaps are visible.
 #
 # Where the same letters mean different bands at different agencies (DoD labs, Commerce), the plan has an
 # "agencies:" table keyed by the posting's hiringAgencyName; an agency not listed there gets no mapping.
 #
 # Every entry has a source: the official document that states the equivalence, its URL, and the quoted line.
 # Federal Register band tables that are printed as graphics are quoted as a transcription of the table row.
-# Posting text ("NH-IV (equivalent to GS-14/15)") was used only as a cross-check, never as the source.
+# Posting text ("NH-IV (equivalent to GS-14/15)") was used only as a cross-check, never as the source, with one
+# exception: the low end of FV-K (see there).
 #
 # Built 2026-11-27 from the plan/grade pairs in Sep 28 - Nov 22, 2026 postings. Plans with no GS equivalence
-# are under no_equivalence (not logged as gaps). Plans whose postings state an equivalence that no official
-# document confirms are under unsourced: they are NOT applied, and stay in the gap log until a source is found.
+# are under no_equivalence; plans whose postings state an equivalence that no official document confirms are
+# under unsourced. Neither gets a grade mapping. Instead (the user's rule, 2026-11-27):
+#   - TSA SV: the posting counts by the GS equivalent its own text states ("SV-K Pay Band (equivalent to
+#     GS-15)"); a stated range ("GS-14/15") counts at its low end; no statement -> not counted, and logged.
+#   - every other no_equivalence / unsourced plan: the salary rule below (gs_step1).
 
 identity:          # the grade number is the GS grade
   plans: [GS, GG, GL, GM, FG, GP, GW, CO]
@@ -57,7 +62,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   NH:   # Business Management and Technical Management Professional
     2: [5, 11]
     3: [12, 13]
-    4: [14, 15]   # STRADDLES 14/15: band IV is GS-14 through GS-15 (Senior tech counts it at its top, 15)
+    4: [14, 15]   # STRADDLES 14/15: band IV is GS-14 through GS-15 (counts for Blink, not Senior tech)
     # "13" (1 posting, USMC 888376000) is not an AcqDemo band (bands are I-IV); its text asks for "GS-11 grade
     # level or NH-02", i.e. an NH-III job. Left unmapped (logged) rather than guessed.
     source: >-
@@ -97,7 +102,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
           "GS 1-4 | 5-8 | 9-11 | 12-13 | 14-15 | ST/SL" over "ND I | II | III | IV | V | VI"; and 65 FR 52453
           (2000): "replace 'ST/SL' with 'SSTM' as the label for broad band level ND-VI".
       Naval Facilities Engineering Systems Command:   # NAVFAC EXWC
-        3: [12, 14]   # STRADDLES 13/14: ND-III is GS-12 through GS-14 (Blink counts it at its top, 14)
+        3: [12, 14]   # STRADDLES 13/14: ND-III is GS-12 through GS-14 (counts for neither)
         source: >-
           DoD STRL Personnel Demonstration Project in NAVFAC EXWC, 86 FR 14084 (Mar 12, 2021),
           https://www.federalregister.gov/documents/full_text/text/2021/03/12/2021-05172.txt :
@@ -342,7 +347,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
         3: [11, 12]
         source: *erdc
       Defense Health Agency:
-        3: [11, 13]   # GS-11 to 12, except series 1102/1105 where DJ-03 is GS-11 to 13; top of the wider range used
+        3: [11, 13]   # GS-11 to 12, except series 1102/1105 where DJ-03 is GS-11 to 13 (wider range kept)
         source: *dha
   DK:
     agencies:
@@ -379,7 +384,9 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
     H: [11, 12]
     I: 13
     J: 14   # 5 of 117 FV-J postings say "GS-14/15"; FAA's series pages say GS-14/FG-14 = J
-    K: 15   # STRADDLES 14/15 by series: FAA's 201 page says GS-15 = K, but 24 of 33 FV-K postings say GS-14
+    K: [14, 15]   # LOW END NOT FROM AN FAA TABLE. FAA's 201 page says GS-15 = K and FAA says bands don't map one to
+                  # one; 24 of 33 FV-K postings (Sep 28 - Nov 22, 2026) state GS-14. Low end set to 14 so FV-K doesn't
+                  # count for Senior tech on the strength of one series page. Overrule by setting K: 15.
     source: >-
       FAA "AVIATOR - Specialized Experience" grade pages, jobs.faa.gov/static/Grades_Eng, Grades_Admin,
       Grades_201, Grades_344 (live site 403; Wayback copies 2024-Oct 2026, e.g.
@@ -537,7 +544,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
 # ── No GS equivalence. Pay is set on another basis (prevailing local wages, Title 38, statute, fee, NAF),
 # so the grade number is not a GS grade (WG-10 is not GS-10). Not mapped, and not logged as gaps.
 # Code descriptions quoted from the USAJobs pay plan code list, https://data.usajobs.gov/api/codelist/payplans
-# (fetched 2026-11-27). A salary-based rule (top of range >= GS-15 or GS-14 step 1) was proposed, not applied.
+# (fetched 2026-11-27). These get the salary rule (gs_step1_2026, below).
 no_equivalence:
   WG: &fws "Federal Wage System: hourly prevailing-rate schedules (5 U.S.C. 5343), own grade scale. Code list: 'Nonsupervisory Pay Schedules--Federal Wage System'"
   WL: "Federal Wage System. Code list: 'Leader Pay Schedules--Federal Wage System'"
@@ -593,7 +600,8 @@ no_equivalence:
   AT: "FAA air traffic controller pay (ATSPP): the code is facility level x career level (e.g. 'JK'); FAA's ATSPP band table (form AHB-300, https://natca.org/wp-content/uploads/2025/04/ATSPP-Pay-Band-2025.pdf) has no GS column. No document states a GS equivalence."
 
 # ── Unsourced: the postings themselves state a GS equivalence, but no official document was found that
-# does. NOT applied (gs_equivalent returns None, and they stay in the gap log). Evidence is posting text.
+# does. No grade mapping. SV counts by its own posting's stated equivalent (select.sv_statement); the rest get
+# the salary rule (gs_step1_2026, below).
 unsourced:
   SV: "TSA core compensation bands. Postings consistently say SV-D = GS-5/6, F = GS-9, G = GS-10/11, H = GS-12, I = GS-13, J = GS-14, K = GS-15. TSA: 'although TSA's current plan is a mirror image of GS, the agency is not officially on the GS scale' (https://tsa.gov/about/employee-stories/one-year-later-pay-plans-impact-tsa). No TSA band table found in MDs 1100.51-1, 1100.30-29, 1100.30-32, 1100.53-4, 1100.53-8."
   CT: "CFTC: 2026 pay table has salaries only. Postings put CT-16 above GS-15 ('GS/CT-15' required)."
@@ -625,3 +633,73 @@ unsourced:
   AJ: "NRC administrative judges ($209,600); nrc.gov blocked; not confirmed."
   DN: "Defense Nuclear Facilities Safety Board pay bands DN-I..DN-V; dnfsb.gov lists dollar ranges only, no GS equivalence."
   NY: "AmeriCorps (code list: 'All Other Positions In The Corporation For National And Community Service'); not researched (1 posting, $22-51k)."
+
+# ── 2026 GS step-1 annual rates [GS-14, GS-15] by locality pay area, for the salary rule. Source: OPM 2026 salary
+# tables, https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/2026/general-schedule/ (XML per table at
+# .../salary-tables/xml/2026/<CODE>.xml; "Incorporating the 1% General Schedule Increase ... Effective January 2026").
+# Locality areas: OPM "2026 Locality Pay Area Definitions",
+# https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/2026/locality-pay-area-definitions/ (by county;
+# places mapped to counties with Census 2020 place-by-county and county-subdivision code lists; see gs_localities_2026.csv).
+# Salary rule (the user's rule, 2026-11-27): a posting in a no_equivalence or unsourced plan (except SV) counts for a
+# GS cutoff if its salary is Per Year and the BOTTOM of the range (minimumSalary) is at least the step-1 rate for that
+# grade in its locality; several locations -> the lowest of their rates; locality unknown -> Rest of U.S. (RUS).
+gs_step1_2026:
+  AK: [142216, 167282]   # Alaska
+  AL: [129763, 152634]   # Albany-Schenectady, NY-MA
+  AQ: [127141, 149550]   # Albuquerque-Santa Fe-Las Vegas, NM
+  ATL: [133007, 156451]   # Atlanta--Athens-Clarke County--Sandy Springs, GA-AL
+  AU: [129311, 152103]   # Austin-Round Rock-Georgetown, TX
+  BH: [127044, 149436]   # Birmingham-Hoover-Talladega, AL
+  BN: [128344, 150966]   # Burlington-South Burlington-Barre, VT
+  BOS: [142452, 167560]   # Boston-Worcester-Providence, MA-RI-NH-CT-ME-VT
+  BU: [131525, 154707]   # Buffalo-Cheektowaga-Olean, NY
+  CC: [126389, 148665]   # Corpus Christi-Kingsville-Alice, TX
+  CHI: [140604, 165386]   # Chicago-Naperville, IL-IN-WI
+  CIN: [131009, 154100]   # Cincinnati-Wilmington-Maysville, OH-KY-IN
+  CLE: [131331, 154479]   # Cleveland-Akron-Canton, OH-PA
+  COL: [131245, 154378]   # Columbus-Marion-Zanesville, OH
+  CS: [129096, 151850]   # Colorado Springs, CO
+  CT: [128581, 151244]   # Charlotte-Concord, NC-SC
+  DAY: [130461, 153455]   # Dayton-Springfield-Kettering, OH
+  DCB: [143913, 169279]   # Washington-Baltimore-Arlington, DC-MD-VA-WV-PA
+  DEN: [140239, 164956]   # Denver-Aurora, CO
+  DET: [138734, 163187]   # Detroit-Warren-Ann Arbor, MI
+  DFW: [136736, 160836]   # Dallas-Fort Worth, TX-OK
+  DM: [126797, 149146]   # Des Moines-Ames-West Des Moines, IA
+  DV: [127786, 150308]   # Davenport-Moline, IA-IL
+  FN: [126410, 148691]   # Fresno-Madera-Hanford, CA
+  GS: [107446, 126384]   # no locality (overseas): base General Schedule
+  HAR: [141915, 166928]   # Hartford-East Hartford, CT-MA
+  HB: [128323, 150940]   # Harrisburg-Lebanon, PA
+  HI: [131310, 154454]   # Hawaii
+  HNT: [130987, 154075]   # Huntsville-Decatur, AL-TN
+  HOU: [145052, 170618]   # Houston-The Woodlands, TX
+  IND: [126947, 149323]   # Indianapolis-Carmel-Muncie, IN
+  KC: [127829, 150359]   # Kansas City-Overland Park-Kansas City, MO-KS
+  LA: [146632, 172476]   # Los Angeles-Long Beach, CA
+  LR: [130644, 153670]   # Laredo, TX
+  LV: [128473, 151117]   # Las Vegas-Henderson, NV-AZ
+  MFL: [133953, 157563]   # Miami-Port St. Lucie-Fort Lauderdale, FL
+  MIL: [131535, 154719]   # Milwaukee-Racine-Waukesha, WI
+  MSP: [137123, 161291]   # Minneapolis-St. Paul, MN-WI
+  NY: [148222, 174347]   # New York-Newark, NY-NJ-CT-PA
+  OM: [127033, 149424]   # Omaha-Council Bluffs-Fremont, NE-IA
+  PB: [126711, 149045]   # Palm Bay-Melbourne-Titusville, FL
+  PHL: [138595, 163023]   # Philadelphia-Reading-Camden, PA-NJ-DE-MD
+  PIT: [130042, 152963]   # Pittsburgh-New Castle-Weirton, PA-OH-WV
+  POR: [135522, 159408]   # Portland-Vancouver-Salem, OR-WA
+  PX: [131568, 154757]   # Phoenix-Mesa, AZ
+  RA: [131342, 154492]   # Raleigh-Durham-Cary, NC
+  RCH: [131385, 154542]   # Richmond, VA
+  RN: [126271, 148526]   # Reno-Fernley, NV
+  RT: [126657, 148981]   # Rochester-Batavia-Seneca Falls, NY
+  RUS: [125776, 147945]   # Rest of U.S.
+  SAC: [139422, 163996]   # Sacramento-Roseville, CA-NV
+  SD: [143677, 169001]   # San Diego-Chula Vista-Carlsbad, CA
+  SEA: [141367, 166283]   # Seattle-Tacoma, WA
+  SF: [157236, 184950]   # San Jose-San Francisco-Oakland, CA
+  SL: [128967, 151699]   # St. Louis-St. Charles-Farmington, MO-IL
+  SN: [126432, 148716]   # Spokane-Spokane Valley-Coeur d'Alene, WA-ID
+  SO: [127624, 150119]   # San Antonio-New Braunfels-Pearsall, TX
+  TU: [128162, 150751]   # Tucson-Nogales, AZ
+  VB: [127646, 150144]   # Virginia Beach-Norfolk, VA-NC

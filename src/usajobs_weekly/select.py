@@ -5,6 +5,7 @@ null (checked 2026-11-27), so nothing here reads them.
 """
 from __future__ import annotations
 
+import csv
 import json
 import re
 from pathlib import Path
@@ -25,6 +26,8 @@ def _grade_key(g) -> str:
 
 
 NO_EQUIVALENCE = set(_PAY.get("no_equivalence") or {})
+UNSOURCED = set(_PAY.get("unsourced") or {})
+SALARY_RULE_PLANS = (NO_EQUIVALENCE | UNSOURCED) - {"SV"}   # judged by pay, not grade (gs_step1_2026)
 
 
 def _grade_table(plan: str, agency) -> dict:
@@ -36,39 +39,165 @@ def _grade_table(plan: str, agency) -> dict:
     return table
 
 
-def gs_equivalent(plan, max_grade, agency=None) -> int | None:
-    """Highest GS grade this posting's top grade is equivalent to (16 = above GS-15), or None if unknown
-    or if the plan has no GS equivalence (pay_equivalents.yaml, no_equivalence)."""
+def _band(v) -> tuple[int, int]:
+    if v == "senior":
+        return SENIOR, SENIOR
+    if isinstance(v, list):
+        return int(v[0]), int(v[1])
+    return int(v), int(v)
+
+
+# TSA SV: the posting's own statement, e.g. "SV-K Pay Band (equivalent to GS-15)", "SV-D pay band (equivalent to
+# the GS-5/6)", "SV-J (GS-14)". Messy spacing seen in real postings: "SV- H", "SV -I", "Pa y Band".
+_GS = r"(?:FG\s*/\s*)?GS[-\s]?(\d{1,2})(?:\s*(?:/|-|to|through)\s*(?:GS[-\s]?)?(\d{1,2}))?\b"
+
+
+def sv_statement(text, band) -> tuple[int, int] | None:
+    """(low, high) GS grades an SV posting's text states for its own band, or None if it states none. Several
+    statements: lowest low, highest high."""
+    t = " ".join(str(text or "").split())
+    band = _grade_key(band)
+    found = []
+    for m in re.finditer(rf"\bSV\s*-?\s*(?:\d{{4}}\s*-\s*)?0?{re.escape(band)}\b(?![-/]?\w)", t):
+        after = t[m.end():m.end() + 70]
+        a = re.match(r"\s*(?:pa\s?y\s*band|band|level|grade)?\s*[,(]?\s*(?:\(|/|,)?\s*(?:which\s+is\s+)?"
+                     r"(?:equivalent|equiv\.?|equal|comparable)?\s*(?:to\s+)?(?:the\s+|a\s+)?" + _GS, after, re.I)
+        if a and re.search(r"equiv|equal|compar|\(|/", after[:a.start(1)], re.I):
+            found.append((int(a.group(1)), int(a.group(2) or a.group(1))))
+            continue
+        b = re.search(_GS + r"\s*(?:\(|/|or\s+)\s*$", t[max(0, m.start() - 40):m.start()])
+        if b:
+            found.append((int(b.group(1)), int(b.group(2) or b.group(1))))
+    found = [(lo, hi) for lo, hi in found if 1 <= lo <= hi <= 15]
+    return (min(f[0] for f in found), max(f[1] for f in found)) if found else None
+
+
+def gs_range(plan, max_grade, agency=None, text=None) -> tuple[int, int] | None:
+    """(low, high) GS grades this posting's top grade or band is equivalent to (16 = above GS-15), or None if
+    unknown or if the plan has no grade equivalence (no_equivalence / unsourced: see salary_meets)."""
     plan = str(plan or "").strip().upper()
     if plan in GS_LIKE:
-        return grade(max_grade)
+        g = grade(max_grade)
+        return (g, g) if g is not None else None
     if plan in SENIOR_PLANS:
-        return SENIOR
+        return SENIOR, SENIOR
+    if plan == "SV":
+        return sv_statement(text, max_grade)
     table = _grade_table(plan, agency)
     v = {_grade_key(k): v for k, v in table.items() if k != "source"}.get(_grade_key(max_grade))
-    return SENIOR if v == "senior" else (int(v) if v is not None else None)
+    return _band(v) if v is not None else None
+
+
+def gs_equivalent(plan, max_grade, agency=None, text=None) -> int | None:
+    """The LOW end of gs_range: a band counts toward a cutoff only if all of it is at or above the cutoff
+    (the user's rule, 2026-11-27). NH-4 (GS-14 to 15) -> 14."""
+    r = gs_range(plan, max_grade, agency, text)
+    return r[0] if r else None
+
+
+# ── salary rule for pay systems with no grade equivalence ─────────────────────────────────────────────────
+STEP1 = {k: (int(v[0]), int(v[1])) for k, v in (_PAY.get("gs_step1_2026") or {}).items()}   # locality -> (GS-14, GS-15)
+
+
+def _norm_place(s: str) -> str:
+    s = str(s).lower().replace("&", "and")
+    s = re.sub(r"\bsaint\b", "st", s)
+    s = re.sub(r"\bste\.?\b", "ste", s)
+    s = re.sub(r"\bst\.", "st", s)
+    s = re.sub(r"\bft\.?\b", "fort", s)
+    s = re.sub(r"\bmt\.?\b", "mount", s)
+    s = re.sub(r"\bair force base\b", "afb", s)
+    s = re.sub(r"[.'’]", "", s)
+    s = re.sub(r"[-–/]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _load_places() -> dict[tuple[str, str], list[str]]:
+    """(state name, normalized place) -> locality codes, for places outside Rest of U.S. (built 2026-11-27 from
+    OPM's 2026 locality area definitions and Census 2020 place/county-subdivision-by-county code lists)."""
+    with Path(__file__).with_name("gs_localities_2026.csv").open(newline="") as f:
+        return {(r["state"], r["place"]): r["localities"].split() for r in csv.DictReader(f)}
+
+
+_PLACES = _load_places()
+
+
+def localities(locations) -> list[str | None]:
+    """Locality pay area per listed location: a code from gs_step1_2026, "GS" for a duty station outside the
+    U.S. (no locality pay), or None when it can't be determined (the caller uses Rest of U.S.)."""
+    if isinstance(locations, str):
+        try:
+            locations = json.loads(locations)
+        except ValueError:
+            locations = []
+    out = []
+    for loc in locations if isinstance(locations, list) else []:
+        country = str(loc.get("positionLocationCountry") or "")
+        state = str(loc.get("positionLocationState") or "")
+        city = str(loc.get("positionLocationCity") or "")
+        if country and country != "United States":
+            out.append("GS")
+        elif state in ("Alaska", "Hawaii"):
+            out.append("AK" if state == "Alaska" else "HI")
+        else:
+            hit = None
+            for cand in [city] + [c for c in city.split(",") if "," in city]:
+                hit = _PLACES.get((state, _norm_place(cand)))
+                if hit:
+                    break
+            out.append(min(hit, key=lambda c: STEP1[c]) if hit else None)
+    return out
+
+
+def step1_floor(locations, gs: int) -> int:
+    """The GS step-1 rate for grade gs (14 or 15) that a posting's bottom salary must reach: the lowest among its
+    locations; Rest of U.S. for a location whose locality isn't on file (most of the country is RUS anyway)."""
+    rates = [STEP1[c or "RUS"][gs - 14] for c in localities(locations)] or [STEP1["RUS"][gs - 14]]
+    return min(rates)
+
+
+def salary_meets(plan, salary_type, min_salary, locations, gs: int) -> bool:
+    """Salary rule for no_equivalence / unsourced plans (not SV): Per Year and the BOTTOM of the advertised range
+    at least the GS step-1 rate for grade gs in the posting's locality (the user's rule, 2026-11-27)."""
+    if str(plan or "").strip().upper() not in SALARY_RULE_PLANS or gs not in (14, 15):
+        return False
+    if salary_type != "Per Year" or min_salary is None or pd.isna(min_salary):
+        return False
+    return float(min_salary) >= step1_floor(locations, gs)
+
+
+def _col(df: pd.DataFrame, name: str):
+    return df[name] if name in df else [None] * len(df)
 
 
 def _agencies(df: pd.DataFrame):
-    return df["hiringAgencyName"] if "hiringAgencyName" in df else [None] * len(df)
+    return _col(df, "hiringAgencyName")
 
 
 def at_least_gs(df: pd.DataFrame, gs: int) -> pd.Series:
-    return pd.Series([(gs_equivalent(p, g, a) or 0) >= gs
-                      for p, g, a in zip(df["payScale"], df["maximumGrade"], _agencies(df))], index=df.index)
+    """GS-gs or equivalent and up: the low end of the grade equivalence, or the salary rule for plans with none."""
+    out = []
+    for p, g, a, t, st, lo, locs in zip(df["payScale"], df["maximumGrade"], _agencies(df), _col(df, "text"),
+                                       _col(df, "salaryType"), _col(df, "minimumSalary"),
+                                       _col(df, "positionLocations")):
+        eq = gs_equivalent(p, g, a, t)
+        out.append(eq >= gs if eq is not None else salary_meets(p, st, lo, locs, gs))
+    return pd.Series(out, index=df.index, dtype=bool)
 
 
 def unknown_pay(df: pd.DataFrame) -> list[str]:
     """Plan/grade pairs seen with no GS equivalent on file (logged, so gaps in the crosswalk are visible).
-    Plans listed under no_equivalence are left out: they are known to have none. For a plan keyed by agency,
-    the agency is added, since the same band means different grades at different agencies."""
+    Plans judged by the salary rule are left out. For a plan keyed by agency, the agency is added, since the
+    same band means different grades at different agencies; an SV posting whose text states no GS equivalent
+    is logged as such."""
     out = set()
-    for p, g, a in zip(df["payScale"], df["maximumGrade"], _agencies(df)):
+    for p, g, a, t in zip(df["payScale"], df["maximumGrade"], _agencies(df), _col(df, "text")):
         plan = str(p or "").strip().upper()
-        if plan in NO_EQUIVALENCE or gs_equivalent(p, g, a) is not None:
+        if plan in SALARY_RULE_PLANS or gs_equivalent(p, g, a, t) is not None:
             continue
         keyed = "agencies" in ((_PAY.get("plans") or {}).get(plan) or {})
-        out.add(f"{p}-{_grade_key(g)}" + (f" ({a})" if keyed else ""))
+        note = f" ({a})" if keyed else " (no GS statement in text)" if plan == "SV" else ""
+        out.add(f"{p}-{_grade_key(g)}" + note)
     return sorted(out)
 
 

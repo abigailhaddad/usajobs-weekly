@@ -34,33 +34,79 @@ def test_senior_tech_edges():
 
 
 def test_pay_crosswalk_real_mappings():
-    eq = sel.gs_equivalent
-    assert eq("NH", "04") == 15                       # AcqDemo band IV is GS-14 to 15: straddles, counted at its top
-    assert eq("NH", "03") == 13
+    rng, eq = sel.gs_range, sel.gs_equivalent
+    assert rng("NH", "04") == (14, 15) and eq("NH", "04") == 14   # AcqDemo band IV is GS-14 to 15: counts at its low end
+    assert rng("NH", "03") == (12, 13)
     assert eq("CN", "81") == sel.SENIOR and eq("CN", "53") == 13       # CFPB table: 81 = SES, 53 = GS-13
-    assert eq("IR", "04") == 14 and eq("IR", "01") == 15               # IRS payband
+    assert eq("IR", "04") == 14 and rng("IR", "01") == (14, 15)        # IRS payband
     assert eq("SK", "15") == 14 and eq("SK", "16") == 15               # SEC: 15 is supervisory GS-14
     assert eq("FG", "14") == 14 and eq("IP", "00") == sel.SENIOR       # FAA FG = GS; DISL above GS-15
     # same letters, different labs: keyed by hiringAgencyName
-    assert eq("ND", "5", "Naval Sea Systems Command") == 15
-    assert eq("ND", "3", "Naval Facilities Engineering Systems Command") == 14   # GS-12 to 14: straddles 13/14
-    assert eq("DB", "4", "U.S. Army Corps of Engineers") == 14 and eq("DB", "4", "Defense Health Agency") == 15
+    assert rng("ND", "5", "Naval Sea Systems Command") == (14, 15)
+    assert rng("ND", "3", "Naval Facilities Engineering Systems Command") == (12, 14)
+    assert eq("DB", "4", "U.S. Army Corps of Engineers") == 12 and eq("DB", "4", "Defense Health Agency") == 15
     assert eq("ZA", "4", "National Institute of Standards and Technology") == 14
+    assert eq("ZA", "4", "National Oceanic and Atmospheric Administration") == 13
     assert eq("ND", "5", "Some Other Command") is None                # lab not on file: unknown, not guessed
     assert eq("ND", "5") is None
 
 
-def test_no_equivalence_and_unsourced_plans_are_not_mapped():
-    assert sel.gs_equivalent("WG", "15") is None and sel.gs_equivalent("VM", "15") is None
-    assert sel.gs_equivalent("SV", "K") is None       # unsourced: postings say GS-15, no official table found
-    df = frame(post(1, plan="WG", lo="10", hi="15"), post(2, plan="SV", lo="J", hi="K"),
-               post(3, plan="ND", lo="5", hi="5", agency="Some Other Command"),
-               post(4, series=("2210",), plan="NH", lo="04", hi="04"))
-    assert sel.unknown_pay(df) == ["ND-5 (Some Other Command)", "SV-K"]   # no_equivalence plans aren't gaps
-    assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["4"]
-    assert list(sel.short_window(frame(post(5, plan="ND", lo="3", hi="3", close="2026-11-17",
-                                            agency="Naval Facilities Engineering Systems Command")))
-                ["usajobsControlNumber"]) == ["5"]
+def test_straddling_bands_count_only_from_their_low_end():
+    df = frame(post(1, series=("2210",), plan="NH", lo="04", hi="04", close="2026-11-17"),      # GS-14 to 15
+               post(2, series=("2210",), plan="NT", lo="5", hi="5", close="2026-11-17",        # GS-13 to 14
+                    agency="Naval Sea Systems Command"),
+               post(3, series=("2210",), plan="DB", lo="4", hi="4", close="2026-11-17",        # GS-15
+                    agency="Defense Health Agency"))
+    assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["3"]
+    assert list(sel.short_window(df)["usajobsControlNumber"]) == ["1", "3"]
+
+
+# Wording copied from real TSA postings (888751700-style SV qualifications lines, Sep-Nov 2026).
+def test_sv_counts_by_its_own_stated_equivalent():
+    st = sel.sv_statement
+    assert st("To qualify for the SV-K Pay Band (equivalent to GS-15), you must have one year", "K") == (15, 15)
+    assert st("To qualify for the SV- H Pay Band (equivalent to GS-11/12), you must have", "H") == (11, 12)
+    assert st("To qualify for the SV -I Pay Band (equivalent to GS-13), you must", "I") == (13, 13)
+    assert st("SV-D pay band (equivalent to the GS-5/6) ...", "D") == (5, 6)
+    assert st("To qualify for the SV-J (GS-14) position", "J") == (14, 14)
+    # only the NEXT LOWER band is described (Supervisory Federal Air Marshal, SV-J): no statement for J
+    assert st("experience at the SV-1801-I Pay Band (GS-13) or equivalent experience", "J") is None
+    assert st("Pay scale & grade SV K Promotion potential None", "K") is None
+    df = frame(post(1, plan="SV", lo="K", hi="K", series=("2210",),
+                    text="To qualify for the SV-K Pay Band (equivalent to GS-15), you must have"),
+               post(2, plan="SV", lo="J", hi="J", series=("2210",), text="Pay scale & grade SV J"))
+    assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["1"]
+    assert sel.unknown_pay(df) == ["SV-J (no GS statement in text)"]
+
+
+def paid(cn, plan, lo_salary, city, state, country="United States", salary_type="Per Year", **kw):
+    row = post(cn, plan=plan, lo="00", hi="00", **kw)
+    row.update(minimumSalary=lo_salary, maximumSalary=lo_salary * 1.3, salaryType=salary_type,
+               positionLocations=json.dumps([{"positionLocationCity": city, "positionLocationState": state,
+                                              "positionLocationCountry": country}]))
+    return row
+
+
+def test_salary_rule_uses_bottom_of_range_and_locality():
+    # 2026 GS-15 step 1: Rest of U.S. $147,945; Washington-Baltimore $169,279; base (overseas) $126,384
+    assert sel.localities([{"positionLocationCity": "Washington", "positionLocationState": "District of Columbia",
+                            "positionLocationCountry": "United States"}]) == ["DCB"]
+    assert sel.localities([{"positionLocationCity": "Location Negotiable After Selection",
+                            "positionLocationCountry": "United States"}]) == [None]
+    df = frame(paid(1, "AD", 160000, "Washington", "District of Columbia", series=("2210",)),   # < DC rate: out
+               paid(2, "AD", 160000, "Jena", "Louisiana", series=("2210",)),                    # >= RUS: in
+               paid(3, "CT", 170000, "Washington", "District of Columbia", series=("2210",)),   # >= DC: in
+               paid(4, "WG", 150000, "Jena", "Louisiana", salary_type="Per Hour", series=("2210",)),  # not Per Year
+               paid(5, "AD", 148000, "Location Negotiable After Selection", None, series=("2210",)),  # unknown: RUS
+               paid(6, "SV", 200000, "Jena", "Louisiana", series=("2210",)))   # SV never uses the salary rule
+    assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["2", "3", "5"]
+    two = [{"positionLocationCity": "Washington", "positionLocationState": "District of Columbia",
+            "positionLocationCountry": "United States"},
+           {"positionLocationCity": "Jena", "positionLocationState": "Louisiana", "positionLocationCountry": "United States"}]
+    assert sel.step1_floor(two, 15) == 147945 and sel.step1_floor(two[:1], 15) == 169279  # lowest of its locations
+    assert sel.step1_floor([{"positionLocationCity": "Wiesbaden", "positionLocationCountry": "Germany"}], 15) == 126384
+    assert sel.gs_equivalent("WG", "15") is None
+    assert sel.unknown_pay(df) == ["SV-0 (no GS statement in text)"]   # salary-rule plans aren't gaps; SV is
 
 
 # ── short window ───────────────────────────────────────────────────────────
