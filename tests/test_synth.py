@@ -196,3 +196,11 @@ def test_pick_duties_batches_and_maps_back(monkeypatch):
     out = llm.pick_duties(items, batch=2)
     assert len(seen) == 2 and "T2" not in "".join(seen)        # no Duties section: not sent
     assert sorted(out) == [0, 1, 3, 4] and out[3] == "pick 1"
+
+
+def test_checks_found_too_strict_in_the_first_dry_run():
+    assert check("Cybersecurity leads with 1 job, at the Coast Guard.") == []           # "leads" is a verb here
+    assert check("One posting is in \"Fort Meade, Maryland\".") == []                    # quoted place
+    assert check("The Department of Homeland Security's posting is cybersecurity work.") == []   # possessive
+    # a label named in a clause with no number makes no count claim
+    assert check("There is 1 cybersecurity job, plus some systems administration.") == []

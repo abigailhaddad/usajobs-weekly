@@ -208,27 +208,31 @@ with other weeks. Say what the jobs actually are.
 Write 2 to 4 short, plain sentences, one per item in `sentences`.
 - Numbers: use only numbers that appear under Counts, written as digits the same way. Never count anything
   yourself, and don't use words like "most", "half", "every" or "none" (they are counts too).
-- Names: give job titles, agencies and places in the postings' own words. For every title, agency, place or
-  duty you name, add a mention: the posting number, the field it comes from, and the words exactly as they
-  appear in your sentence (they must also appear in that field of that posting).
-- Words copied from a posting go in double quotes, character for character.
+- Names: give job titles, agencies and places in the postings' own words, without quotation marks, and write
+  titles in lowercase (a supervisory textile technologist) except proper names and acronyms. For every title,
+  agency, place or duty you name, add a mention: the posting number, the field it comes from, and the words
+  exactly as they appear in your sentence (they must also appear in that field of that posting).
+- Use double quotes only for a phrase copied from a posting's duties or text (or, for errors, the error
+  itself), character for character. Don't quote titles, agencies or places.
+- Don't walk through the postings one by one. Group them, and pick out one or two specific examples.
 - No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
   "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
   the list or the data. Plain, specific, a little dry is fine."""
 
 GUIDES = {
-    "senior-tech": "These are senior (GS-14 and up, or senior pay plans) federal tech jobs. Say what kinds of work "
-                   "they are (cybersecurity, data, cloud, AI, IT leadership and so on), name a few specific roles "
-                   "that stand out by title (a chief information security officer, a chief data officer), and where "
-                   "they are.",
+    "senior-tech": "These are senior (GS-14 and up, or senior pay plans) federal tech jobs. Start with what kinds of "
+                   "work they are (cybersecurity, data, cloud, AI, IT leadership and so on), using the counts by kind. "
+                   "Then name a few specific roles that stand out by title (a chief information security officer, a "
+                   "chief data officer) and what they work on, and say where the jobs are.",
     "short": "These are GS-13-and-up federal jobs that were open for applications less than 4 days. Say what kinds "
              "of jobs get windows this short, at which agencies, and whether they are open to the public or only "
              "to current federal employees and other specific groups.",
     "weird": "These are federal jobs in occupational series that were posted fewer than 10 times in the year "
              "before. Say what makes this week's set odd: what the people in these jobs actually do.",
     "edits": "These are the federal job postings with the most copyediting errors this week, with the errors "
-             "found in each. Say what kinds of errors they are, where they come from (text copied into many "
-             "postings, or one posting's own), and quote the funniest or most striking one with its fix.",
+             "found in each. Don't list the jobs. Say what kinds of errors they are, where they come from (text "
+             "copied into many postings, or one posting's own), and quote the funniest or most striking one with "
+             "its fix.",
 }
 
 HYPE = re.compile(r"\b(?:striking(?:ly)?|notabl[ey]|remarkabl[ey]|interesting(?:ly)?|fascinating|surprising(?:ly)?|"
@@ -243,13 +247,13 @@ ALWAYS_OK = {"usajobs", "gs", "january", "february", "march", "april", "may", "j
 # Job titles written in lowercase ("a chief data officer") escape the proper-name check, so any phrase ending in
 # one of these nouns must be found in the postings' titles, all but its generic leading words.
 ROLE = re.compile(r"\b(?:officers?|directors?|chiefs?|managers?|specialists?|engineers?|analysts?|architects?|"
-                  r"scientists?|administrators?|developers?|advis[oe]rs?|leads?|heads?|planners?|technologists?|"
+                  r"scientists?|administrators?|developers?|advis[oe]rs?|planners?|technologists?|"
                   r"operators?|technicians?|investigators?|inspectors?|attorneys?|counsel|assistants?|"
                   r"coordinators?|supervisors?|leaders?|repairers?|workers?|mechanics?|pathologists?|"
                   r"physicians?|nurses?|psychologists?|auditors?|accountants?|economists?|statisticians?|"
                   r"curators?|historians?|geologists?|biologists?|chemists?|physicists?|pilots?|sandblasters?|"
                   r"electricians?|translators?|interpreters?|instructors?|educators?|librarians?|archivists?|"
-                  r"designers?|testers?|programmers?|owners?|executives?|deputy|deputies)\b", re.I)
+                  r"designers?|testers?|programmers?|executives?|deputy|deputies)\b", re.I)
 GENERIC = {"a", "an", "the", "and", "or", "of", "for", "in", "at", "to", "with", "as", "its", "their", "his", "her",
            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "several", "some", "other",
            "another", "more", "many", "few", "new", "senior", "single", "each", "both", "these", "those", "this",
@@ -302,7 +306,7 @@ def check_sentence(s: Sentence, rows: list[dict], counts: str, agencies_in_week:
     if META.search(t):
         problems.append("refers to its own inputs")
     quotes = QUOTED.findall(t)
-    allq = " ".join(r["text"] + " " + r["title"] for r in rows)
+    allq = " | ".join(" | ".join((r["title"], r["agency"], r["department"], r["location"], r["text"])) for r in rows)
     for q in quotes:
         if not (_has(q, allq) or any(norm(q).strip(' .,') == norm(x).strip(' .,') for x in extra_quotes)):
             problems.append(f"quote not in the postings: {q}")
@@ -328,21 +332,24 @@ def check_sentence(s: Sentence, rows: list[dict], counts: str, agencies_in_week:
     for w in covered:
         rest = re.sub(re.escape(w), " ", rest, flags=re.I)
     extra = (numbers(rest) | spelled_numbers(rest)) - numbers(counts)
-    # A labelled count ("cybersecurity: 17") named in a sentence with numbers must come with its own number.
-    said = numbers(rest) | spelled_numbers(rest)
-    if said:
-        for name, n in re.findall(r"(?:^|[:;.] )([A-Za-z][^:;.\n]{2,80}?): ([\d,]+)\b", counts, re.M):
-            if name.lower() not in ("other", "not labelled", "postings") and _has(name, rest) \
-                    and n.replace(",", "") not in said:
-                problems.append(f"the count for {name} is {n}")
-        # Kind labels also match by any distinctive word ("cybersecurity" for "IT and cybersecurity").
-        kinds = re.search(r"^By kind of work[^:]*: (.*)$", counts, re.M)
-        for name, n in re.findall(r"([^:;]+): ([\d,]+)", kinds.group(1) if kinds else ""):
-            name = name.strip()
-            keys = [w for w in re.findall(r"[a-z]{5,}", name.lower()) if w not in GENERIC] or [name]
-            if name.lower() not in ("other", "not labelled") and any(_has(k, rest) for k in keys) \
-                    and n.replace(",", "") not in said and f"the count for {name} is {n}" not in problems:
-                problems.append(f"the count for {name} is {n}")
+    # A labelled count ("cybersecurity: 17", "U.S. Coast Guard: 4") named in a clause that has a number must
+    # come with its own number. Kind labels also match by a distinctive word ("cybersecurity" for "IT and
+    # cybersecurity"). A clause naming a label with no number makes no count claim.
+    pairs = [(name.strip(), n, [name.strip()])
+             for name, n in re.findall(r"(?:^|[:;.] )([A-Za-z][^:;.\n]{2,80}?): ([\d,]+)\b", counts, re.M)]
+    kinds = re.search(r"^By kind of work[^:]*: (.*)$", counts, re.M)
+    for name, n in re.findall(r"([^:;]+): ([\d,]+)", kinds.group(1) if kinds else ""):
+        name = name.strip()
+        pairs.append((name, n, [w for w in re.findall(r"[a-z]{5,}", name.lower()) if w not in GENERIC] or [name]))
+    for clause in re.split(r"[;,]\s|\.\s", rest):
+        said = numbers(clause) | spelled_numbers(clause)
+        if not said:
+            continue
+        for name, n, keys in pairs:
+            msg = f"the count for {name} is {n}"
+            if name.lower() not in ("other", "not labelled", "postings") and any(_has(k, clause) for k in keys) \
+                    and n.replace(",", "") not in said and msg not in problems:
+                problems.append(msg)
     if PROPORTION.search(rest):
         problems.append(f"proportion the code doesn't compute: {PROPORTION.search(rest).group(0)}")
     if extra:
@@ -354,8 +361,9 @@ def check_sentence(s: Sentence, rows: list[dict], counts: str, agencies_in_week:
             problems.append(f"agency with no posting here: {a}")
     # Every other proper name or acronym must be found in these postings.
     corpus = " ".join(" ".join((r["title"], r["agency"], r["department"], r["location"], r["text"])) for r in rows)
+    corpus += " | " + " | ".join(extra_quotes)   # edits: the corrections shown in the list
     for m in CAPS.finditer(rest):
-        ph = m.group(0).strip(".'")
+        ph = re.sub(r"['’]s$", "", m.group(0).strip(".'"))
         words = ph.split()
         if m.start() == len(rest) - len(rest.lstrip()):     # first word of the sentence may just be capitalized
             words = words[1:]
