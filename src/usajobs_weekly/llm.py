@@ -205,7 +205,10 @@ with other weeks. Say what the jobs actually are.
 
 {guide}
 
-Write 2 to 4 short, plain sentences, one per item in `sentences`.
+Readers skim. Write 3 or 4 items in `sentences`; they are shown as a short lead line and then bullets:
+- The FIRST is a lead of at most 20 words saying, in words, what kinds of work (or errors) these are.
+- Each of the others is ONE bullet about ONE job (or one error), at most 30 words: title, agency and place,
+  then a short quoted duty or phrase of at most 12 words. No semicolons, no stacking several jobs in one.
 - Numbers: readers find lists of counts boring. Use at most ONE number in the whole paragraph, and only if it
   says something the list below doesn't; usually use none. Describe in words instead. Any number you do use
   must appear under Counts, written as digits the same way. Never count anything yourself, and don't use words
@@ -216,7 +219,7 @@ Write 2 to 4 short, plain sentences, one per item in `sentences`.
   exactly as they appear in your sentence (they must also appear in that field of that posting).
 - Use double quotes only for a phrase copied from a posting's duties or text (or, for errors, the error
   itself), character for character. Don't quote titles, agencies or places.
-- Don't walk through the postings one by one. Group them, and pick out one or two specific examples.
+- Pick the 2 or 3 most specific, concrete examples for the bullets; the lead line groups the rest.
 - Never use he, she, his or her for the person in a job; write "the person", "the job" or rephrase.
 - No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
   "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
@@ -225,8 +228,8 @@ Write 2 to 4 short, plain sentences, one per item in `sentences`.
 GUIDES = {
     "senior-tech": "These are senior (GS-14 and up, or senior pay plans) federal tech jobs. Say in words what kinds of "
                    "work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. "
-                   "Spend most of the paragraph on two or three specific roles: their title, agency and place, and "
-                   "what the person will actually do, quoting a duty.",
+                   "Bullets: two or three specific roles: their title, agency and place, and what the person will "
+                   "actually do, quoting a duty.",
     "short": "These are GS-13-and-up federal jobs that were open for applications less than 4 days. Say in words "
              "what kinds of jobs get windows this short and at which agencies, with one or two specific examples "
              "(title, agency, place, a quoted duty). Mention whether examples were open to the public or limited "
@@ -234,9 +237,9 @@ GUIDES = {
     "weird": "These are federal jobs in occupational series that were posted fewer than 10 times in the year "
              "before. Say what makes this week's set odd: what the people in these jobs actually do.",
     "edits": "These are the federal job postings with the most copyediting errors this week, with the errors "
-             "found in each. Don't list the jobs. Say what kinds of errors they are, where they come from (text "
-             "copied into many postings, or one posting's own), and quote the funniest or most striking one with "
-             "its fix.",
+             "found in each. Lead: what kinds of errors they are and where they come from (text copied into many "
+             "postings, or one posting's own). Bullets: one striking or funny error each, quoted, with its fix "
+             "and the job it is in.",
 }
 
 MAX_NUMBERS = 1
@@ -406,6 +409,29 @@ def check_sentence(s: Sentence, rows: list[dict], counts: str, agencies_in_week:
     return problems
 
 
+LEAD_MAX, BULLET_MAX, QUOTE_MAX = 22, 32, 14   # words; a little slack over what the prompt asks
+
+
+def length_problems(t: str, i: int) -> list[str]:
+    """The user found paragraphs a wall of text: a short lead, then short bullets."""
+    out, n = [], len(t.split())
+    limit = LEAD_MAX if i == 0 else BULLET_MAX
+    if n > limit:
+        out.append(f"too long for a {'lead line' if i == 0 else 'bullet'} ({n} words; at most {limit})")
+    for q in QUOTED.findall(t):
+        if len(q.split()) > QUOTE_MAX:
+            out.append(f"quote too long ({len(q.split())} words; at most {QUOTE_MAX})")
+    if ";" in QUOTED.sub("", t):
+        out.append("semicolon: one job per bullet")
+    return out
+
+
+def as_bullets(sentences: list[str]) -> str:
+    """Lead line, blank line, then one Markdown bullet per remaining sentence."""
+    lead, rest = sentences[0], sentences[1:]
+    return lead + ("\n\n" + "\n".join(f"- {x}" for x in rest) if rest else "")
+
+
 def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_week: set[str],
               extra_quotes: tuple[str, ...] = (), log=None) -> str | None:
     """2-4 sentences on what this topic's jobs are, every sentence checked in code. A draft with any failing
@@ -415,7 +441,8 @@ def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_
     best, report = None, []
     for attempt in (1, 2):
         r = _parse(Synthesis, SYNTH_SYSTEM.format(guide=GUIDES[key]), user, effort="medium", max_tokens=4000)
-        checked = [(s, check_sentence(s, rows, counts, agencies_in_week, extra_quotes)) for s in r.sentences[:4]]
+        checked = [(s, check_sentence(s, rows, counts, agencies_in_week, extra_quotes) + length_problems(s.text, i))
+                   for i, s in enumerate(r.sentences[:4])]
         ok = [s.text.strip() for s, p in checked if not p]
         bad = [{"sentence": s.text, "problems": p} for s, p in checked if p]
         n_nums = len(NUMBER_TOKENS.findall(" ".join(ok)))
@@ -433,7 +460,7 @@ def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_
     if log:
         for x in report:
             log(x)
-    return " ".join(best) if best else None
+    return as_bullets(best) if best else None
 
 
 class ItemNote(BaseModel):

@@ -244,3 +244,13 @@ def test_gendered_pronoun_outside_quotes_is_rejected():
     from usajobs_weekly import llm
     assert llm.GENDERED.search("a mechanic leader is told he performs duties")
     assert not llm.GENDERED.search("the person in the job performs other duties; the shelter")
+
+
+def test_openings_are_a_short_lead_and_short_bullets(monkeypatch):
+    from usajobs_weekly import llm
+    long_lead = "The work spans " + "cybersecurity, data, " * 10 + "and more."
+    assert llm.length_problems(long_lead, 0)
+    assert llm.length_problems("A data scientist at SHAPE in Brussels will lead \"robotics, autonomy, and AI programs\".", 1) == []
+    assert llm.length_problems("One job; another job.", 1) == ["semicolon: one job per bullet"]
+    assert llm.as_bullets(["Lead.", "One.", "Two."]) == "Lead.\n\n- One.\n- Two."
+    assert llm.as_bullets(["Lead only."]) == "Lead only."
