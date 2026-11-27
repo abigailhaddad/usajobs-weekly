@@ -1,4 +1,6 @@
-# Builds the five USAJobs topic emails for one week. Manual only for now: no schedule until the drafts are approved.
+# Builds the USAJobs topic emails for one week. Scheduled Tuesdays 14:00 UTC for the previous Monday–Sunday
+# (a day's slack so Sunday's postings are in the mirror). A scheduled run SENDS only when the repository variable
+# SEND_ENABLED is "true"; otherwise it saves drafts. Manual runs use the inputs below.
 #
 # Secrets: ANTHROPIC_API_KEY (the LLM steps), BUTTONDOWN_API_KEY (only for draft/send/example),
 # PREVIEW_TO (the address that gets example test copies; a secret so it stays out of public logs).
@@ -6,6 +8,8 @@
 name: Weekly topics
 
 on:
+  schedule:
+    - cron: "0 14 * * 2"
   workflow_dispatch:
     inputs:
       week:
@@ -45,7 +49,10 @@ jobs:
       - run: pytest -q
       - name: Build the week
         run: |
-          if [ "${{ inputs.example }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "${{ vars.SEND_ENABLED }}" = "true" ]; then MODE=send; else MODE=draft; fi
+            ARGS=(--mode "$MODE" --out out)        # all topics, last full week
+          elif [ "${{ inputs.example }}" = "true" ]; then
             if [ -z "$PREVIEW_TO" ]; then echo "::error::PREVIEW_TO secret not set"; exit 1; fi
             ARGS=(--topics "${{ inputs.topics }}" --mode draft --example --preview-to "$PREVIEW_TO" --out out)
           else
