@@ -112,14 +112,14 @@ def test_salary_rule_uses_bottom_of_range_and_locality():
 # ── short window ───────────────────────────────────────────────────────────
 
 def test_short_window_counts_early_closure_and_skips_cancelled_and_low_grades():
-    df = frame(post(1, lo="14", hi="14", close="2026-11-18"),                        # 2 days: in
-               post(2, lo="14", hi="14", close="2026-11-19"),                        # exactly 3: out
+    df = frame(post(1, lo="14", hi="14", close="2026-11-17"),                        # 1 day: in
+               post(2, lo="14", hi="14", close="2026-11-18"),                        # 2 days: out
                post(3, lo="15", hi="15", close="2026-12-10", expire="2026-11-17"),   # closed early after 1 day
                post(4, lo="14", hi="14", close="2026-11-17", status="Job canceled"), # cancelled: out
                post(5, lo="12", hi="13", close="2026-11-17"))                        # GS-13: out (GS-14 and up)
     out = sel.short_window(df)
     assert list(out["usajobsControlNumber"]) == ["1", "3"]
-    assert list(out["open_days"]) == [2, 1] and list(out["closed_early"]) == [False, True]
+    assert list(out["open_days"]) == [1, 1] and list(out["closed_early"]) == [False, True]
 
 
 # ── weird jobs ─────────────────────────────────────────────────────────────
@@ -249,7 +249,7 @@ def test_expire_before_open_is_unknown_not_negative():
     df = pd.DataFrame([
         {"positionOpenDate": "2026-11-18", "positionCloseDate": "2026-12-02", "positionExpireDate": "2026-11-17",
          "payScale": "GS", "maximumGrade": "14", "positionOpeningStatus": "Job closed", "usajobsControlNumber": "neg"},
-        {"positionOpenDate": "2026-11-18", "positionCloseDate": "2026-11-20", "positionExpireDate": "2026-11-20",
+        {"positionOpenDate": "2026-11-18", "positionCloseDate": "2026-11-19", "positionExpireDate": "2026-11-19",
          "payScale": "GS", "maximumGrade": "14", "positionOpeningStatus": "Job closed", "usajobsControlNumber": "ok"},
     ])
     assert sel.open_days(df).isna().tolist() == [True, False]

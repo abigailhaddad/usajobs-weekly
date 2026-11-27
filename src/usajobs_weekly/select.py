@@ -251,12 +251,12 @@ def closed_early(df: pd.DataFrame) -> pd.Series:
     return _day(df["positionExpireDate"]) < _day(df["positionCloseDate"])
 
 
-BLINK_MAX_DAYS = 3    # open fewer than 3 days: 2 days or less (the user's cut, 2026-11-27)
+BLINK_MAX_DAYS = 2    # open fewer than 2 days: 1 day or less (the user's cut, 2026-11-27)
 BLINK_MIN_GRADE = 14  # GS-14 or equivalent and up
 
 
 def short_window(df: pd.DataFrame, max_days: int = BLINK_MAX_DAYS, min_grade: int = BLINK_MIN_GRADE) -> pd.DataFrame:
-    """Open fewer than max_days (2 days or less), GS-14 or equivalent and up, not cancelled. Any hiring path."""
+    """Open fewer than max_days (1 day or less), GS-14 or equivalent and up, not cancelled. Any hiring path."""
     d = open_days(df)
     gs = at_least_gs(df, min_grade)
     out = df[d.lt(max_days) & gs & ~cancelled(df)].copy()  # unknown windows (NaN) are out

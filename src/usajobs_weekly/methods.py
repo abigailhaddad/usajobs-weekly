@@ -39,7 +39,7 @@ METHODS = {
         "word and checked in code against that section."),
     "short": (
         "Postings opened this week at GS-14 and up (or the equivalent in another pay system), any hiring path, "
-        "open for applications 2 days or less, counting from the open date to the posted close date or, when "
+        "open for applications 1 day or less (closing the day it opened or the next day), counting from the open date to the posted close date or, when "
         "USAJobs shows an earlier expiration, that date (an earlier expiration is how an early closure shows "
         "up). Postings whose USAJobs expiration date is before their open date are left out: they closed "
         "early, but when is unknown. " + PAY),
