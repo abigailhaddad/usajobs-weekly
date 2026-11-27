@@ -258,3 +258,16 @@ def test_openings_are_a_short_lead_and_short_bullets(monkeypatch):
 def test_length_caps():
     from usajobs_weekly import run, synth
     assert synth.SHOW == 5 and not hasattr(run, "DUTY_MAX")   # every senior tech job gets a duty quote
+
+
+def test_pick_duties_asks_again_for_skipped_postings(monkeypatch):
+    from usajobs_weekly import llm
+    calls = []
+    def fake(model, system, user, **k):
+        calls.append(user)
+        if len(calls) == 1:   # the batch skips the second posting
+            return llm.DutyPicks(picks=[llm.DutyPick(posting=1, quote="Leads the team.")])
+        return llm.DutyPicks(picks=[llm.DutyPick(posting=1, quote="Runs the network.")])
+    monkeypatch.setattr(llm, "_parse", fake)
+    out = llm.pick_duties([("A", "Leads the team."), ("B", "Runs the network.")])
+    assert out == {0: "Leads the team.", 1: "Runs the network."} and len(calls) == 2

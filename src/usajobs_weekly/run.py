@@ -65,6 +65,10 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             for i, (cn, t) in enumerate(zip(df_quotes["usajobsControlNumber"], df_quotes["text"])):
                 why = ("no Duties section" if not secs[i] else "no pick" if i not in picks
                        else synth.duty_problem(picks[i], t))
+                if why and secs[i]:      # one more try on its own: every senior tech job should get a duty
+                    again = llm.pick_duties([(str(df_quotes["positionTitle"].iloc[i]), secs[i])], batch=1).get(0)
+                    if again and not synth.duty_problem(again, t):
+                        picks[i], why = again, None
                 if why:
                     missing.append({"posting": cn, "reason": why, "pick": picks.get(i)})
                 else:

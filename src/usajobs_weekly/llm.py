@@ -179,6 +179,11 @@ def pick_duties(items: list[tuple[str, str]], batch: int = 15) -> dict[int, str]
         for p in r.picks:
             if 1 <= p.posting <= len(part) and part[p.posting - 1] not in out:
                 out[part[p.posting - 1]] = p.quote.strip()
+    # A batch sometimes leaves a posting out; ask again for each one on its own.
+    for i in [i for i in todo if i not in out]:
+        r = _parse(DutyPicks, DUTY_SYSTEM, f"[1] {items[i][0]}\nDuties: {duties[i][:6000]}", effort="low", max_tokens=1500)
+        if r.picks:
+            out[i] = r.picks[0].quote.strip()
     return out
 
 
