@@ -55,9 +55,9 @@ senior:            # senior pay plans, above GS-15
 plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ..., source: "..."}
   # ── DoD Civilian Acquisition Workforce demo (AcqDemo): same bands at every DoD agency ──────────────
   NH:   # Business Management and Technical Management Professional
-    2: 11
-    3: 13
-    4: 15   # STRADDLES 14/15: band IV is GS-14 through GS-15 (Senior tech counts it at its top, 15)
+    2: [5, 11]
+    3: [12, 13]
+    4: [14, 15]   # STRADDLES 14/15: band IV is GS-14 through GS-15 (Senior tech counts it at its top, 15)
     # "13" (1 posting, USMC 888376000) is not an AcqDemo band (bands are I-IV); its text asks for "GS-11 grade
     # level or NH-02", i.e. an NH-III job. Left unmapped (logged) rather than guessed.
     source: >-
@@ -66,16 +66,16 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
       "Business Management and Technical Management Professional (NH) ... II ... 5-11 ... III ... 12-13 ...
       IV ... 14-15". Bands unchanged by the only later AcqDemo notice, 91 FR 36580 (June 17, 2026).
   NJ:   # Technical Management Support
-    2: 8
-    3: 11
-    4: 13
+    2: [5, 8]
+    3: [9, 11]
+    4: [12, 13]
     source: >-
       AcqDemo, 82 FR 52104 (Nov 9, 2017), Table 5, https://www.govinfo.gov/content/pkg/FR-2017-11-09/html/2017-24226.htm :
       "Technical Management Support (NJ) ... II ... 5-8 ... III ... 9-11 ... IV ... 12-13"
   NK:   # Administrative Support
-    1: 4
-    2: 7
-    3: 10
+    1: [1, 4]
+    2: [5, 7]
+    3: [8, 10]
     source: >-
       AcqDemo, 82 FR 52104 (Nov 9, 2017), Table 5, https://www.govinfo.gov/content/pkg/FR-2017-11-09/html/2017-24226.htm :
       "Administrative Support (NK) ... I ... 1-4 ... II ... 5-7 ... III ... 8-10"
@@ -87,8 +87,8 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   ND:
     agencies:
       Naval Sea Systems Command:   # NSWC/NUWC Warfare Centers (all 65 ND postings checked: Warfare Center units)
-        4: 13
-        5: 15   # STRADDLES 14/15: ND-V is GS-14 through GS-15
+        4: [12, 13]
+        5: [14, 15]   # STRADDLES 14/15: ND-V is GS-14 through GS-15
         6: senior
         source: >-
           STRL Personnel Demonstration Project at the Naval Sea Systems Command Warfare Centers, 62 FR 64050
@@ -97,13 +97,13 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
           "GS 1-4 | 5-8 | 9-11 | 12-13 | 14-15 | ST/SL" over "ND I | II | III | IV | V | VI"; and 65 FR 52453
           (2000): "replace 'ST/SL' with 'SSTM' as the label for broad band level ND-VI".
       Naval Facilities Engineering Systems Command:   # NAVFAC EXWC
-        3: 14   # STRADDLES 13/14: ND-III is GS-12 through GS-14 (Blink counts it at its top, 14)
+        3: [12, 14]   # STRADDLES 13/14: ND-III is GS-12 through GS-14 (Blink counts it at its top, 14)
         source: >-
           DoD STRL Personnel Demonstration Project in NAVFAC EXWC, 86 FR 14084 (Mar 12, 2021),
           https://www.federalregister.gov/documents/full_text/text/2021/03/12/2021-05172.txt :
           "ND-III begins at GS-12, step 1, and ends at GS-14, step 10."
       Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):   # NIWC Atlantic/Pacific
-        4: 13
+        4: [12, 13]
         source: >-
           STRL Personnel Management Demonstration Project, SSC Atlantic and Pacific, 76 FR 1924 (Jan 11, 2011),
           Figure 2-1 (graphic, p. 1935), https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf :
@@ -111,18 +111,18 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   NT:
     agencies:
       Naval Sea Systems Command:   # Administrative/Technical career path
-        3: 10
-        4: 12
-        5: 14   # STRADDLES 13/14: NT-V is GS-13 through GS-14
-        6: 15   # STRADDLES 14/15: NT-VI is GS-14 through GS-15
+        3: [9, 10]
+        4: [11, 12]
+        5: [13, 14]   # STRADDLES 13/14: NT-V is GS-13 through GS-14
+        6: [14, 15]   # STRADDLES 14/15: NT-VI is GS-14 through GS-15
         source: >-
           62 FR 64050 (Dec 3, 1997), Figure 2 (graphic, p. 64055),
           https://www.govinfo.gov/content/pkg/FR-1997-12-03/pdf/97-31625.pdf : Administrative/Technical
           "GS 1-4 | 5-8 | 9-10 | 11-12 | 13-14 | 14-15" over "NT I | II | III | IV | V | VI"
       Naval Facilities Engineering Systems Command:   # Administrative/Professional career path
-        2: 11
-        3: 13
-        4: 15   # STRADDLES 14/15: NT-IV is GS-14 through GS-15
+        2: [5, 11]
+        3: [12, 13]
+        4: [14, 15]   # STRADDLES 14/15: NT-IV is GS-14 through GS-15
         source: >-
           86 FR 14084 (Mar 12, 2021), https://www.federalregister.gov/documents/full_text/text/2021/03/12/2021-05172.txt :
           "The NT-II pay band has been expanded to encompass the GS-05 to GS-11 grade equivalent and the NT-III
@@ -131,33 +131,33 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   NG:
     agencies:
       Naval Sea Systems Command:
-        3: 8
-        4: 10
+        3: [7, 8]
+        4: [9, 10]
         source: >-
           62 FR 64050 (Dec 3, 1997), Figure 2 (graphic, p. 64055),
           https://www.govinfo.gov/content/pkg/FR-1997-12-03/pdf/97-31625.pdf : General Support
           "GS 1-4 | 5-6 | 7-8 | 9-10 | 11-12" over "NG I | II | III | IV | V"
       Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):
-        2: 6
+        2: [5, 6]
         source: >-
           76 FR 1924 (Jan 11, 2011), Figure 2-1 (graphic, p. 1935),
           https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf : NG "1 = 1-4, 2 = 5-6, 3 = 7-8"
   "NO":   # quoted: bare NO is YAML for false
     agencies:
       Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):   # Administrative Specialist/Professional
-        3: 10
-        4: 12
+        3: [9, 10]
+        4: [11, 12]
         5: 13
-        6: 15   # STRADDLES 14/15: NO-6 is GS-14 through GS-15
+        6: [14, 15]   # STRADDLES 14/15: NO-6 is GS-14 through GS-15
         source: >-
           76 FR 1924 (Jan 11, 2011), Figure 2-1 (graphic, p. 1935),
           https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf : NO "1 = 1-4, 2 = 5-8,
           3 = 9-10, 4 = 11-12, 5 = 13, 6 = 14-15"
       Office of Naval Research:   # NRL (DC, Stennis) and ONR HQ use the same NO bands
-        2: 10
-        3: 12
+        2: [5, 10]
+        3: [11, 12]
         4: 13
-        5: 15   # STRADDLES 14/15: NO-V is GS-14 through GS-15
+        5: [14, 15]   # STRADDLES 14/15: NO-V is GS-14 through GS-15
         source: >-
           U.S. Naval Research Laboratory Personnel Management Demonstration Project, 64 FR 33970 (June 24, 1999),
           Figure 3 (graphic, p. 33985), https://www.govinfo.gov/content/pkg/FR-1999-06-24/pdf/99-15984.pdf :
@@ -167,7 +167,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   NC:
     agencies:
       Office of Naval Research:
-        2: 7
+        2: [5, 7]
         source: >-
           64 FR 33970 (June 24, 1999), Figure 3 (graphic, p. 33985),
           https://www.govinfo.gov/content/pkg/FR-1999-06-24/pdf/99-15984.pdf : "Administrative Support (NC)":
@@ -175,7 +175,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   NP:
     agencies:
       Office of Naval Research:
-        3: 13
+        3: [11, 13]
         source: >-
           64 FR 33970 (June 24, 1999), Figure 3 (graphic, p. 33985),
           https://www.govinfo.gov/content/pkg/FR-1999-06-24/pdf/99-15984.pdf : "S&E Professional (NP)": I 1-4,
@@ -183,13 +183,13 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   NR:
     agencies:
       Office of Naval Research:
-        3: 10
+        3: [9, 10]
         source: >-
           64 FR 33970 (June 24, 1999), Figure 3 (graphic, p. 33985),
           https://www.govinfo.gov/content/pkg/FR-1999-06-24/pdf/99-15984.pdf : "S&E Technical (NR)": I 1-4,
           II 5-8, III 9-10, IV 11-12, V 13
       Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):
-        4: 12
+        4: [11, 12]
         source: >-
           76 FR 1924 (Jan 11, 2011), Figure 2-1 (graphic, p. 1935),
           https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf : NR "1 = 1-4, 2 = 5-8,
@@ -197,22 +197,22 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   NM:   # Supervisor/Manager
     agencies:
       Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):
-        4: 14   # STRADDLES 13/14: NM-4 is GS-12 through GS-14
-        5: 15   # STRADDLES 14/15: NM-5 is GS-14 through GS-15
+        4: [12, 14]   # STRADDLES 13/14: NM-4 is GS-12 through GS-14
+        5: [14, 15]   # STRADDLES 14/15: NM-5 is GS-14 through GS-15
         source: >-
           76 FR 1924 (Jan 11, 2011), https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf :
           "The five distinct career paths within SSC STRL are: ... and Supervisor/Manager (NM)." Figure 2-1
           (graphic, p. 1935): NM "2 = 6-8, 3 = 9-11, 4 = 12-14, 5 = 14-15, 6 = PSTC (above GS-15)"
       Naval Air Systems Command:
-        4: 14   # STRADDLES 13/14: NM-IV is GS-13 through GS-14
-        5: 15   # STRADDLES 14/15: NM-V is GS-14 through GS-15
+        4: [13, 14]   # STRADDLES 13/14: NM-IV is GS-13 through GS-14
+        5: [14, 15]   # STRADDLES 14/15: NM-V is GS-14 through GS-15
         source: >-
           STRL Personnel Management Demonstration Project, NAVAIR (NAWCAD and NAWCWD), 76 FR 8530 (Feb 14, 2011),
           https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt : "(3) Band IV is a
           supervision and management track covering GS-13, step 1, through GS-14, step 10." "(4) Band V is a
           supervision and management track covering GS-14, step 1, through GS-15, step 10."
   BN:   # Naval Nuclear Propulsion Program, NNSA demo Engineering and Scientific career path
-    4: 15   # STRADDLES 14/15: Pay Band IV is GS-14/GS-15
+    4: [14, 15]   # STRADDLES 14/15: Pay Band IV is GS-14/GS-15
     source: >-
       NNSA demonstration project final plan, 72 FR 72776 (Dec 21, 2007),
       https://www.federalregister.gov/documents/full_text/text/2007/12/21/07-6144.txt : "(1) Engineering and
@@ -223,9 +223,9 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   DP:   # NAVAIR professional
     agencies:
       Naval Air Systems Command:
-        3: 11
-        4: 13
-        5: 15   # STRADDLES 14/15: Band V is GS-14 through GS-15
+        3: [9, 11]
+        4: [12, 13]
+        5: [14, 15]   # STRADDLES 14/15: Band V is GS-14 through GS-15
         6: senior   # SSTM; not in the NAVAIR notice (5 DP bands) - see source
         source: >-
           STRL Personnel Management Demonstration Project, NAVAIR (NAWCAD and NAWCWD), 76 FR 8530 (Feb 14, 2011),
@@ -239,8 +239,8 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   DT:   # NAVAIR technician
     agencies:
       Naval Air Systems Command:
-        3: 10
-        4: 12
+        3: [9, 10]
+        4: [11, 12]
         source: >-
           76 FR 8530 (Feb 14, 2011), https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt :
           "(3) Band III is a full-performance technical track covering GS-9, step 1 through GS-10, step 10."
@@ -248,10 +248,10 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   DA:   # NAVAIR administrative
     agencies:
       Naval Air Systems Command:
-        3: 10
-        4: 12
-        5: 13
-        6: 15   # STRADDLES 14/15: Band VI is GS-14 through GS-15
+        3: [9, 10]
+        4: [11, 12]
+        5: [12, 13]
+        6: [14, 15]   # STRADDLES 14/15: Band VI is GS-14 through GS-15
         source: &navair_ds >-
           76 FR 8530 (Feb 14, 2011), https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt
           (same wording for DS and DA): "(3) Band III is a developmental/full performance track covering GS-9,
@@ -262,15 +262,15 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   DS:   # NAVAIR specialist
     agencies:
       Naval Air Systems Command:
-        3: 10
-        4: 12
-        5: 13
-        6: 15   # STRADDLES 14/15: Band VI is GS-14 through GS-15
+        3: [9, 10]
+        4: [11, 12]
+        5: [12, 13]
+        6: [14, 15]   # STRADDLES 14/15: Band VI is GS-14 through GS-15
         source: *navair_ds
   DG:   # NAVAIR general/clerical
     agencies:
       Naval Air Systems Command:
-        3: 6
+        3: [5, 6]
         source: >-
           76 FR 8530 (Feb 14, 2011), https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt :
           "(3) Band III ... includes mid-range full-performance technicians/assistants/secretaries covering GS-5,
@@ -278,7 +278,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   DB:   # Army lab demos, engineers & scientists
     agencies:
       U.S. Army Corps of Engineers:   # ERDC (all 5 postings name ERDC)
-        4: 14   # STRADDLES 13/14: band IV is GS-12 through GS-14
+        4: [12, 14]   # STRADDLES 13/14: band IV is GS-12 through GS-14
         source: &erdc >-
           S&T Laboratory Personnel Management Demonstration Project, U.S. Army Engineer Waterways Experiment
           Station (now ERDC), 63 FR 14580 (Mar 25, 1998), Table 3 (graphic, p. 14586),
@@ -289,7 +289,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
           1998". The table does not print the pay-plan letters; DB/DE/DJ/DK are matched to families from the
           Army MRMC notice of the same month and from the postings.
       Defense Health Agency:   # DHA R&D Activity, Fort Detrick (formerly USAMRDC)
-        3: 14   # STRADDLES 13/14: DB-III is GS-13 through GS-14
+        3: [13, 14]   # STRADDLES 13/14: DB-III is GS-13 through GS-14
         4: 15
         source: &dha >-
           STRL Personnel Demonstration Project, DHA R&D Activity, 91 FR 58853 (Sep 17, 2026), Figure 1
@@ -299,7 +299,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
           p. 58857: "for the occupational series 1102 and 1105, the DJ-03 pay band range will be GS-11 through
           GS-13". Same in USAMRDC's 2026 chart, https://mrdc-pdp.health.mil/assets/docs/payout/pdppaychart2026.pdf
       HQDA Field Operating Agencies and Staff Support Agencies:   # Army Research Institute (ARI)
-        3: 13
+        3: [12, 13]
         5: 15
         source: >-
           DoD STRL Personnel Demonstration Project, U.S. Army Research Institute for the Behavioral and Social
@@ -317,11 +317,11 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   DE:
     agencies:
       U.S. Army Corps of Engineers:   # ERDC technicians
-        3: 10
-        4: 12
+        3: [8, 10]
+        4: [11, 12]
         source: *erdc
       HQDA Field Operating Agencies and Staff Support Agencies:   # ARI, Business & Technical
-        3: 13
+        3: [12, 13]
         4: 14
         source: >-
           85 FR 76038 (Nov 27, 2020), https://www.federalregister.gov/documents/2020/11/27/2020-26165 :
@@ -329,7 +329,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
           "(4) Band IV includes first-level supervisors and senior technical personnel covering GS-14, step 1
           through GS-14, step 10."
       Army Transformation and Training Command:   # DEVCOM C5ISR Center (the one DE posting)
-        3: 13   # AFC STRL (same command, 89 FR 13548) has DE III = GS-12 to 14; either reading is below 15
+        3: [12, 13]   # AFC STRL (same command, 89 FR 13548) has DE III = GS-12 to 14; either reading is below 15
                 # but they differ at the Blink cutoff (14). The posting names C5ISR, so C5ISR's 13 is used.
         source: >-
           CECOM RDEC (now C5ISR) S&T Reinvention Laboratory demo, 66 FR 54872 (Oct 30, 2001), p. 54877,
@@ -338,17 +338,17 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   DJ:
     agencies:
       U.S. Army Corps of Engineers:   # ERDC administrative
-        2: 10
-        3: 12
+        2: [5, 10]
+        3: [11, 12]
         source: *erdc
       Defense Health Agency:
-        3: 13   # GS-11 to 12, except series 1102/1105 where DJ-03 is GS-11 to 13; top of the wider range used
+        3: [11, 13]   # GS-11 to 12, except series 1102/1105 where DJ-03 is GS-11 to 13; top of the wider range used
         source: *dha
   DK:
     agencies:
       U.S. Army Corps of Engineers:   # ERDC general support
-        3: 7
-        4: 9    # posting 887717300 says "DK-04 (GS-08 - GS-10)"; either way far below 14
+        3: [6, 7]
+        4: [8, 9]    # posting 887717300 says "DK-04 (GS-08 - GS-10)"; either way far below 14
         source: *erdc
   DR:
     agencies:
@@ -361,7 +361,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   DO:
     agencies:
       Air Force Materiel Command:   # Air Force Research Laboratory
-        2: 13
+        2: [12, 13]
         3: 14
         source: >-
           STRL Personnel Management Demonstration Project, Department of the Air Force, AFRL, 75 FR 53076
@@ -373,10 +373,10 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   FV:   # FAA Core Compensation. FAA: "There is no one-to-one relationship between current GS/FG grades and the
         # new FAA pay bands"; its per-series grade pages give the equivalences below. 12 = H, 13 = I, 14 = J hold
         # in every series page found. L (2 postings) has no source and is left unmapped.
-    D: 6
-    F: 9
-    G: 11
-    H: 12
+    D: [4, 6]
+    F: [4, 9]
+    G: [5, 11]
+    H: [11, 12]
     I: 13
     J: 14   # 5 of 117 FV-J postings say "GS-14/15"; FAA's series pages say GS-14/FG-14 = J
     K: 15   # STRADDLES 14/15 by series: FAA's 201 page says GS-15 = K, but 24 of 33 FV-K postings say GS-14
@@ -391,7 +391,7 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
       http://web.archive.org/web/20130216193719/https://jobs.faa.gov/FAACoreCompensation.htm): "There is no
       one-to-one relationship between current GS/FG grades and the new FAA pay bands."
   NN:   # NNSA demo, Engineering & Scientific
-    4: 15   # STRADDLES 14/15: GS-14-GS-15
+    4: [14, 15]   # STRADDLES 14/15: GS-14-GS-15
     source: &nnsa >-
       NNSA "Working at NNSA" (base pay levels as of January 2026),
       https://www.energy.gov/nnsa/leadership-and-offices/working-nnsa : "Engineering & Scientific (NN) GS-5-GS-8
@@ -399,17 +399,17 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
       ... GS-9-GS-12 ... GS-13-GS-14 ... GS-15"; "Nuclear Materials Courier (NV) GS-8-GS-10 ... GS-11 ... GS-12
       ... GS-13". Same bands in 72 FR 72776 (Dec 21, 2007), https://www.govinfo.gov/content/pkg/FR-2007-12-21/pdf/07-6144.pdf
   NQ:   # NNSA demo, Professional, Technical & Administrative
-    2: 12
-    3: 14   # STRADDLES 13/14: GS-13-GS-14
+    2: [9, 12]
+    3: [13, 14]   # STRADDLES 13/14: GS-13-GS-14
     4: 15
     source: *nnsa
   NV:   # NNSA demo, Nuclear Materials Courier
-    1: 10
+    1: [8, 10]
     3: 12
     source: *nnsa
   EN:   # NNSA excepted service
-    3: 13
-    4: 15   # STRADDLES 14/15: GS-14 thru GS-15
+    3: [12, 13]
+    4: [14, 15]   # STRADDLES 14/15: GS-14 thru GS-15
     5: senior
     source: >-
       "2022 NNSA pay tables", p. 10, "2022 EXCEPTED SERVICE (EN) PAY RANGES",
@@ -418,9 +418,9 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
       thru GS-13"; "IV $95,973 $153,530 GS-14/1 to 136% of GS-15/1 GS-14 thru GS-15"; "V $135,468 $176,300 SL
       min. rate to EX-IV Above GS-15". Newest official EN table found (2022).
   ZP:   # Commerce CAPS and NIST APMS: same ZP bands in both
-    2: 10
-    3: 12
-    4: 14   # STRADDLES 13/14: GS 13-14
+    2: [7, 10]
+    3: [11, 12]
+    4: [13, 14]   # STRADDLES 13/14: GS 13-14
     5: 15
     source: &caps >-
       Commerce OHRM, "Guide to Position Classification For Managers and Supervisors, Department of Commerce
@@ -432,19 +432,19 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
       https://www.nist.gov/document/2026-rus-pay-chart : "Pay Plan: ZP ... GS Range 1-6 7-10 11-12 13-14 15-15",
       "ZT ... GS Range 1-4 5-8 9-10 11-12 13-13", "ZS ... GS Range 1-2 3-4 5-6 7-8 9-10".
   ZT:
-    2: 8
-    3: 10
-    4: 12
+    2: [5, 8]
+    3: [9, 10]
+    4: [11, 12]
     5: 13
     source: *caps
   ZS:
-    4: 8
+    4: [7, 8]
     source: *caps
   ZA:   # NIST's ZA bands differ from the rest of Commerce
     agencies:
       National Institute of Standards and Technology:
-        2: 11
-        3: 13
+        2: [9, 11]
+        3: [12, 13]
         4: 14
         5: 15
         source: >-
@@ -452,16 +452,16 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
           https://www.nist.gov/document/2026-rus-pay-chart : "ADMINISTRATIVE Pay Plan: ZA ... Band I II III IV V
           GS Range 1-8 9-11 12-13 14-14 15-15"
       National Oceanic and Atmospheric Administration: &caps_za
-        2: 10
-        3: 12
-        4: 14   # STRADDLES 13/14: GS 13-14
+        2: [7, 10]
+        3: [11, 12]
+        4: [13, 14]   # STRADDLES 13/14: GS 13-14
         5: 15
         source: *caps
       Bureau of Economic Analysis: *caps_za
       Office of the Secretary: *caps_za
   IR:   # IRS manager payband
-    1: 15   # STRADDLES 14/15: Senior Manager, GS-14 and GS-15
-    2: 13
+    1: [14, 15]   # STRADDLES 14/15: Senior Manager, GS-14 and GS-15
+    2: [11, 13]
     4: 14
     5: 13
     6: 12
@@ -480,9 +480,9 @@ plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ...,
   IA:   # DCIPS pay bands at NGA
     agencies:
       National Geospatial-Intelligence Agency:
-        2: 10
-        3: 13
-        4: 14   # STRADDLES 13/14: GS 13-14
+        2: [7, 10]
+        3: [11, 13]
+        4: [13, 14]   # STRADDLES 13/14: GS 13-14
         source: >-
           NGA "Benefits & Pay" (as of Jan 11, 2026), https://www.nga.mil/careers/Benefits_&_Pay.html : "NGA does
           not align to the General Schedule. ... The table below shows basic salary ranges and equivalent GS grade
