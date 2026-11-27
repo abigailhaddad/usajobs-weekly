@@ -105,15 +105,6 @@ def test_gov_words_loaded():
     assert {"materiel", "worksite", "designee"} <= edits.dictionary()
 
 
-def test_meta_prose_rejected(monkeypatch):
-    bad = "This week 5 postings were listed. The facts provided do not include figures from recent weeks."
-    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.Intro(paragraph=bad))
-    assert llm.intro("X", "X: 5 this week.") is None
-    good = "This week 5 postings were listed."
-    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.Intro(paragraph=good))
-    assert llm.intro("X", "X: 5 this week.") == good
-
-
 def test_spc_note_about_the_passage_is_blanked(monkeypatch):
     text = "As a condition of employment for accepting this position, you will be serving in Schedule Policy/Career."
     j = llm.SPCJudgment(verdict="position_is_schedule_pc", quote=text,

@@ -114,14 +114,6 @@ def test_spc_verdict_without_a_real_quote_is_dropped(monkeypatch):
         == "position_is_schedule_pc"
 
 
-def test_intro_with_an_invented_number_is_dropped(monkeypatch):
-    facts = "Senior tech jobs: 86 this week. Previous weeks: 58, 49, 44, 75."
-    monkeypatch.setattr(llm, "_parse", fake_parse({"paragraph": "86 postings, up from 58 and the most in 12 weeks."}))
-    assert llm.intro("Senior tech", facts) is None
-    monkeypatch.setattr(llm, "_parse", fake_parse({"paragraph": "86 senior tech postings, up from 58 last week."}))
-    assert llm.intro("Senior tech", facts) == "86 senior tech postings, up from 58 last week."
-
-
 def test_numbers_reads_commas_and_decimals():
     assert llm.numbers("1,037 notices, 4.5 days, GS-15") == {"1037", "4.5", "15"}
 

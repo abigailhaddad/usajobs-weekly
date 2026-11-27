@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import data, edits, posts, render
+from . import data, edits, posts, render, synth
 from . import select as sel
 
 TOPICS = {  # key: (Buttondown tag, subject prefix)
@@ -34,24 +34,31 @@ def last_full_week(today: dt.date) -> dt.date:
     return monday - dt.timedelta(days=7)
 
 
-def facts_line(name: str, this: int, prior: list[int], extra: str = "") -> str:
-    return (f"{name}: {this} this week."
-            + (f" Previous weeks, most recent first: {', '.join(map(str, prior))}." if prior else "")
-            + (f" {extra}" if extra else ""))
+def log(x) -> None:
+    print(json.dumps(x, default=str), file=sys.stderr)
 
 
-def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prior: dict, use_llm: bool) -> dict | None:
+def agencies(wk: pd.DataFrame) -> set[str]:
+    """Every agency and department name this week, for llm.check_sentence (named agency must be in the topic)."""
+    names = set(wk["hiringAgencyName"].dropna()) | set(wk["hiringDepartmentName"].dropna())
+    return {a for a in names if len(a) >= 6}
+
+
+def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> dict | None:
     from . import llm  # imported only when building, so --help works without the SDK configured
     label = render.week_label(week)
     tag, subj = TOPICS[key]
-    sections, intro, n, how, extra = [], None, 0, "", ""
+    sections, intro, n, how = [], None, 0, ""
 
     if key == "senior-tech":
         df = sel.collapse(sel.senior_tech(wk))
         n = int(df["copies"].sum())
         sections = [(a, [render.line(r) for _, r in g.iterrows()]) for a, g in render.by_agency(df)]
-        top = df["hiringAgencyName"].value_counts().head(3)
-        extra = "Most postings: " + "; ".join(f"{a} {c}" for a, c in top.items()) + "."
+        if use_llm and n:
+            _, d0 = synth.senior_tech_facts(df, {})
+            labels = llm.classify(d0, synth.SENIOR_TECH_KINDS, "the main kind of tech work")
+            counts, digest = synth.senior_tech_facts(df, labels)
+            intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
         how = ("GS-14 and up (top of the advertised grade range) or a senior pay plan (ES, SL, ST, IE, EX), in "
                "series 2210, 1550, 0854, 1560 or 1515, opened this week.")
     elif key == "short":
@@ -61,7 +68,12 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
                              + (", closed early" if r["closed_early"] else "")) for _, r in
                  df.sort_values(["open_days", "positionTitle"]).iterrows()]
         sections = [("Opened this week, open under 4 days", lines)]
-        extra = f"{int(df['closed_early'].sum())} of them closed before their posted closing date."
+        if use_llm and n:
+            df = df.sort_values(["open_days", "positionTitle"])
+            _, d0 = synth.blink_facts(df, {})
+            labels = llm.classify(d0, synth.BLINK_KINDS, "the kind of work")
+            counts, digest = synth.blink_facts(df, labels)
+            intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
         how = ("GS-13 and up, opened this week, open fewer than 4 days counting from the open date to the "
                "posted close date or, when USAJobs shows an earlier expiration, that date. Cancelled postings "
                "are left out.")
@@ -74,6 +86,9 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
             lines.append(render.line(r, f" — series {r['rare_series']}, posted {int(r['prior_year_count'])} "
                                         f"time{'s' if r['prior_year_count'] != 1 else ''} in the year before", note))
         sections = [("Rare jobs posted this week", lines)]
+        if use_llm and n:
+            counts, digest = synth.weird_facts(df)
+            intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
         how = "Postings in an occupational series that was posted fewer than 10 times in the 365 days before this week."
     elif key == "edits":
 
@@ -92,34 +107,43 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
                     print(f"edits: {r['usajobsControlNumber']} dropped {len(errs) - len(live)} not on the live page: "
                           + "; ".join(e.quote for e in errs if e not in live), file=sys.stderr)
                 errs = live  # an error copied from a template is still an error in this posting
-                shown = [f"“{e.quote.strip()}” → {e.fix.strip()}" for e in errs]
+                shown, rest = synth.pick_errors(errs)  # the telling kinds first; the count stays every error
+                shown = [f"“{e.quote.strip()}” → {e.fix.strip()} ({e.kind})" for e in shown]
+                more = f"…and {len(rest)} more: {synth.kind_summary(rest)}" if rest else ""
             else:  # screen only: a preview for checking, never sent (count stays 0)
                 own = h[h["usajobsControlNumber"] == r["usajobsControlNumber"]]
                 errs = own.drop_duplicates("match")["match"].tolist()
                 shown = [f"“{m}” ({k})" for m, k in own.drop_duplicates("match")[["match", "kind"]].values]
-            posts.append((len(errs), r, shown))
+                more = f"…and {len(shown) - synth.SHOW} more" if len(shown) > synth.SHOW else ""
+                shown = shown[:synth.SHOW]
+            posts.append((len(errs), r, shown, more, errs))
         posts = sorted(posts, key=lambda x: -x[0])[:5]
         lines = []
-        for k, r, shown in posts:
+        for k, r, shown, more, _ in posts:
             lines.append(render.line(r, f" — {k} error{'s' if k != 1 else ''}"))
-            lines += [f"  - {render.esc(x)}" for x in shown[:8]] + ([f"  - …and {k - 8} more"] if k > 8 else [])
+            lines += [f"  - {render.esc(x)}" for x in shown] + ([f"  - {render.esc(more)}"] if more else [])
         tmpl = edits.template_errors(wk, h)
-        tmpl_top, tmpl_n = (tmpl.iloc[0]["match"], int(tmpl.iloc[0]["postings"])) if len(tmpl) else ("", 0)
         tlines = [f"- “{render.esc(t.match)}”: in {t.postings} postings from {t.agencies} "
                   f"agenc{'ies' if t.agencies != 1 else 'y'}, e.g. {render.job_url(t.example)}"
                   for t in tmpl.itertuples()]
         sections = [("The most errors this week", lines), ("The same error in many postings this week", tlines)]
         n = len(posts) if use_llm else 0
-        counts = [k for k, _, _ in posts]
-        extra = (f"{len(wk):,} postings opened this week. {h['usajobsControlNumber'].nunique():,} "
-                 f"had at least one error the screen found. The {len(posts)} listed "
-                 f"had the most: {', '.join(map(str, counts))} errors each."
-                 + (f" The most widespread error, “{tmpl_top}”, was in {tmpl_n:,} postings this week." if tmpl_n else ""))
+        if use_llm and n:
+            corpus = synth.Corpus(wk["usajobsControlNumber"], wk["text"], llm.norm)
+            shared = {e.quote: corpus.postings_with(e.quote) for *_, errs in posts for e in errs}
+            top = [(k, r, errs) for k, r, _, _, errs in posts]
+            counts, digest = synth.edits_facts(top, len(wk), h["usajobsControlNumber"].nunique(), shared)
+            rows = synth.rows(pd.DataFrame([r for _, r, _ in top]))
+            intro = llm.synthesis(key, digest, counts, rows, agencies(wk),
+                                  extra_quotes=tuple(e.fix for *_, errs in top for e in errs), log=log)
         how = ("A code screen finds misspellings, run-together words, doubled words, missing spaces, leftover "
                "template text, broken punctuation and garbled characters, and ranks postings by how many it finds, "
                "counting errors copied from shared templates too, since they are errors in each posting. "
                "Claude copyedits the top 10 for clear errors only, leaving out judgment calls; every error shown is "
-               "quoted word for word from the posting and found on the live usajobs.gov page, both checked in code.")
+               "quoted word for word from the posting and found on the live usajobs.gov page, both checked in code. "
+               "Each posting's count is every error Claude found; up to 8 are shown, wrong words, garbled text, "
+               "leftover template text and grammar before misspellings, punctuation and spacing, and the rest are "
+               "counted by kind.")
     elif key == "spc":
         # Rules, no LLM: select.SPC_IS / SPC_MAYBE were written from every sentence the net matched over 8 weeks.
         cands = sel.spc_candidates(wk)
@@ -159,27 +183,9 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
         print(json.dumps({"spc_candidates": len(cands), "is": len(keep), "maybe": len(maybe), "removed": len(removed),
                           "not_listed": undecided, "audit_misses": sel.spc_audit_misses(wk)}, default=str),
               file=sys.stderr)
-    if use_llm and n and key != "spc":
-        intro = llm.intro(subj, facts_line(subj, n, prior.get(key, []), extra))
     subject = f"{subj}: week of {label}" + (f" ({n})" if n else "")
     return {"topic": tag, "subject": subject, "body": render.body(intro, sections, how), "count": n,
             "edition": week.isoformat()}
-
-
-def prior_counts(week: dt.date, keys: list[str], weeks: int = 4) -> dict:
-    """Counts for the previous weeks, for the intro's comparison (senior-tech, short, weird only)."""
-    out = {k: [] for k in keys}
-    history = data.load_history(week - dt.timedelta(days=7 * weeks))
-    for i in range(1, weeks + 1):
-        w = week - dt.timedelta(days=7 * i)
-        wk = data.load_week(w)
-        if "senior-tech" in out:
-            out["senior-tech"].append(len(sel.senior_tech(wk)))
-        if "short" in out:
-            out["short"].append(len(sel.short_window(wk)))
-        if "weird" in out:
-            out["weird"].append(len(sel.weird_jobs(wk, sel.rare_series_counts(history))))
-    return out
 
 
 def main(argv=None) -> int:
@@ -206,10 +212,9 @@ def main(argv=None) -> int:
             ap.error(f"unknown topic {k}; known: {', '.join(TOPICS)}")
     wk = data.load_week(week)
     history = data.load_history(week)
-    prior = prior_counts(week, [k for k in keys if k not in ("spc", "edits")]) if not a.no_llm else {}
     a.out.mkdir(parents=True, exist_ok=True)
     for k in keys:
-        e = build(k, week, wk, history, prior, use_llm=not a.no_llm)
+        e = build(k, week, wk, history, use_llm=not a.no_llm)
         if e is None:
             continue
         (a.out / f"{week}_{k}.md").write_text(e["subject"] + "\n\n" + e["body"])

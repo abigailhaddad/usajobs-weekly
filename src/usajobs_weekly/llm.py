@@ -1,12 +1,13 @@
-"""The two places an LLM helps, each with a check in code before anything it writes is used.
+"""Where an LLM helps, each with a check in code before anything it writes is used.
 
-1. Schedule Policy/Career: the regex net (select.SPC_NET) finds every posting that mentions it in any
-   spelling; Claude reads each one in context and says whether the job itself is Schedule P/C. Its
-   verdict must come with a quote that appears word for word in the posting, or the posting is dropped.
-2. Narrative: a short intro per topic and one line per item where a line helps (what a rare job is,
-   what a Schedule P/C job does). Every number in the intro must be one the code computed; a one-line
-   item note must come with a supporting quote from that posting. Anything that fails is left out, and
-   the email goes without it.
+1. Schedule Policy/Career verdicts (classify_spc; run.py now decides these by rule and doesn't call it).
+2. Opening sentences per topic (synthesis): 2-4 sentences on what the jobs are. Every sentence is checked
+   in code: numbers must be counts synth.py computed (category counts come from classify's per-posting
+   labels, counted in code); every title, agency or place named must be found in the postings; every
+   quote must be word for word from a posting; no prose about its own inputs, no hype words, no advice,
+   no exclamation marks. A failing draft is regenerated once; sentences that still fail are dropped.
+3. One line per weird job (item_note), with a supporting quote from that posting.
+4. Copyediting the worst-edited postings (copyedit): every error quoted word for word from the posting.
 
 Model: claude-opus-5-5 with structured outputs; low effort for the per-posting classification.
 """
@@ -16,7 +17,7 @@ import re
 from typing import Literal
 
 import anthropic
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
 MODEL = "claude-opus-5-5"
 FALLBACK = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
@@ -97,31 +98,281 @@ def classify_spc(title: str, agency: str, context: str, full_text: str) -> SPCJu
 
 # ── Narrative ─────────────────────────────────────────────────────────────
 
-class Intro(BaseModel):
-    paragraph: str
-
-
-INTRO_SYSTEM = """You write the opening of one section of a weekly email about federal job postings on USAJobs.
-
-Two to three plain sentences. Say what stands out this week, compared with recent weeks when earlier
-weeks are given (if none are given, don't mention other weeks at all). Use only the facts given, and
-never refer to "the facts", the data you were given, or what is missing from it. Use only numbers that appear in the facts, written the same way. No adjectives like
-"striking" or "notable", no advice to the reader, no exclamation marks, no closing summary."""
-
-
 # Prose about the model's own inputs ("the facts provided", "the passage does not describe") is dropped.
 META = re.compile(r"\b(?:facts?|passages?|provided|announcement (?:text|passages)|does not (?:describe|say|include)|"
-                  r"cannot be compared|no (?:figures|data)|not (?:given|available))\b", re.I)
+                  r"cannot be compared|no (?:figures|data)|not (?:given|available)|digest|the data)\b", re.I)
 
 
 def numbers(s: str) -> set[str]:
     return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", s)}
 
 
-def intro(topic: str, facts: str) -> str | None:
-    """A short intro, or None if it uses a number the facts don't contain."""
-    p = _parse(Intro, INTRO_SYSTEM, f"Section: {topic}\n\nFacts:\n{facts}", effort="medium").paragraph.strip()
-    return p if numbers(p) <= numbers(facts) and not META.search(p) else None
+_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+          "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
+NUMBER_WORDS = {w: str(i) for i, w in enumerate(_WORDS)} | {"thirty": "30", "forty": "40", "fifty": "50",
+                                                              "dozen": "12", "dozens": "12+", "hundred": "100"}
+NUMBER_WORD = re.compile(r"\b(?:" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")\b", re.I)
+# Proportions are counts too, and the code can't check them: "most", "half", "nearly all", "every", "none".
+PROPORTION = re.compile(r"\b(?:most|majority|minority|half|a third|a quarter|two-thirds|nearly all|almost all|"
+                        r"every|none|no other)\b", re.I)
+
+
+def spelled_numbers(s: str) -> set[str]:
+    """Digits for number words, except "one", which reads as "a" ("one posting asks for")."""
+    return {NUMBER_WORDS[w.lower()] for w in NUMBER_WORD.findall(s) if w.lower() != "one"}
+
+
+# ── Labels for counting (category counts come from code, never from prose) ──
+
+def classify(postings: str, kinds: list[str], what: str) -> dict[int, str]:
+    """{posting number: label} for a numbered digest, each label from `kinds`. Numbers that aren't in the
+    digest and repeats are ignored; a posting left out is counted as "not labelled" by synth."""
+    K = Literal[tuple(kinds)]
+    Label = create_model("Label", posting=(int, ...), kind=(K, ...))
+    Labels = create_model("Labels", labels=(list[Label], ...))
+    n = len(re.findall(r"^\[(\d+)\]", postings, re.M))
+    r = _parse(Labels, CLASSIFY_SYSTEM.format(what=what, kinds="\n".join(f"- {k}" for k in kinds)),
+               f"Postings:\n{postings}", effort="low", max_tokens=8000)
+    out = {}
+    for x in r.labels:
+        if 1 <= x.posting <= n and x.posting not in out:
+            out[x.posting] = x.kind
+    return out
+
+
+CLASSIFY_SYSTEM = """You label federal job postings from USAJobs by {what}. Give every posting exactly one
+label, by its number, from this list, using the title and the duties:
+{kinds}
+Use "other" only when nothing else fits."""
+
+
+# ── Opening sentences ─────────────────────────────────────────────────────
+
+class Mention(BaseModel):
+    posting: int
+    field: Literal["title", "agency", "location", "duties"]
+    words: str
+
+
+class Sentence(BaseModel):
+    text: str
+    mentions: list[Mention]
+
+
+class Synthesis(BaseModel):
+    sentences: list[Sentence]
+
+
+SYNTH_SYSTEM = """You write the opening of one section of a weekly email about federal job postings on USAJobs.
+The full list of postings follows your paragraph, so don't say how many postings there are and don't compare
+with other weeks. Say what the jobs actually are.
+
+{guide}
+
+Write 2 to 4 short, plain sentences, one per item in `sentences`.
+- Numbers: use only numbers that appear under Counts, written as digits the same way. Never count anything
+  yourself, and don't use words like "most", "half", "every" or "none" (they are counts too).
+- Names: give job titles, agencies and places in the postings' own words. For every title, agency, place or
+  duty you name, add a mention: the posting number, the field it comes from, and the words exactly as they
+  appear in your sentence (they must also appear in that field of that posting).
+- Words copied from a posting go in double quotes, character for character.
+- No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
+  "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
+  the list or the data. Plain, specific, a little dry is fine."""
+
+GUIDES = {
+    "senior-tech": "These are senior (GS-14 and up, or senior pay plans) federal tech jobs. Say what kinds of work "
+                   "they are (cybersecurity, data, cloud, AI, IT leadership and so on), name a few specific roles "
+                   "that stand out by title (a chief information security officer, a chief data officer), and where "
+                   "they are.",
+    "short": "These are GS-13-and-up federal jobs that were open for applications less than 4 days. Say what kinds "
+             "of jobs get windows this short, at which agencies, and whether they are open to the public or only "
+             "to current federal employees and other specific groups.",
+    "weird": "These are federal jobs in occupational series that were posted fewer than 10 times in the year "
+             "before. Say what makes this week's set odd: what the people in these jobs actually do.",
+    "edits": "These are the federal job postings with the most copyediting errors this week, with the errors "
+             "found in each. Say what kinds of errors they are, where they come from (text copied into many "
+             "postings, or one posting's own), and quote the funniest or most striking one with its fix.",
+}
+
+HYPE = re.compile(r"\b(?:striking(?:ly)?|notabl[ey]|remarkabl[ey]|interesting(?:ly)?|fascinating|surprising(?:ly)?|"
+                  r"impressive|intriguing|stunning|incredibl[ey]|amazing|dramatic(?:ally)?|exciting|standout|"
+                  r"eye-catching|crucial|vital|unprecedented|you|your|should|worth|consider|don't miss)\b", re.I)
+QUOTED = re.compile(r"[\"“]([^\"”]+)[\"”]")
+CAPS = re.compile(r"[A-Z][\w&'./\-]*(?:\s+(?:(?:of|and|the|for|&|on|in|de)\s+)*[A-Z][\w&'./\-]*)*")
+ALWAYS_OK = {"usajobs", "gs", "january", "february", "march", "april", "may", "june", "july", "august",
+             "september", "october", "november", "december"}
+
+
+# Job titles written in lowercase ("a chief data officer") escape the proper-name check, so any phrase ending in
+# one of these nouns must be found in the postings' titles, all but its generic leading words.
+ROLE = re.compile(r"\b(?:officers?|directors?|chiefs?|managers?|specialists?|engineers?|analysts?|architects?|"
+                  r"scientists?|administrators?|developers?|advis[oe]rs?|leads?|heads?|planners?|technologists?|"
+                  r"operators?|technicians?|investigators?|inspectors?|attorneys?|counsel|assistants?|"
+                  r"coordinators?|supervisors?|leaders?|repairers?|workers?|mechanics?|pathologists?|"
+                  r"physicians?|nurses?|psychologists?|auditors?|accountants?|economists?|statisticians?|"
+                  r"curators?|historians?|geologists?|biologists?|chemists?|physicists?|pilots?|sandblasters?|"
+                  r"electricians?|translators?|interpreters?|instructors?|educators?|librarians?|archivists?|"
+                  r"designers?|testers?|programmers?|owners?|executives?|deputy|deputies)\b", re.I)
+GENERIC = {"a", "an", "the", "and", "or", "of", "for", "in", "at", "to", "with", "as", "its", "their", "his", "her",
+           "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "several", "some", "other",
+           "another", "more", "many", "few", "new", "senior", "single", "each", "both", "these", "those", "this",
+           "that", "same", "own", "also", "who", "which", "is", "are", "was", "were", "be", "by", "on", "from"}
+
+
+LEADS_IN = {"include", "includes", "wants", "seeks", "needs", "lists", "like", "such", "than", "plus", "among",
+            "has", "have", "had", "hire", "hires", "post", "posts", "fill", "fills", "add", "adds", "name", "names"}
+
+
+def _role_ok(words: list[str], titles: str) -> str | None:
+    """words: up to 4 words then the role noun. Finds the longest ending that is in a title (singular or plural);
+    the word just before it must be one that can't be part of a title ("a", "two", "includes", "hiring"), or the
+    phrase could be a title no posting has ("chief AI officer" when the titles only have "officer")."""
+    for i in range(len(words)):
+        suffix = words[i:]
+        forms = {" ".join(suffix), " ".join(suffix[:-1] + [re.sub(r"(?<=[a-z])s$", "", suffix[-1])])}
+        found = [f for f in forms if _has(f, titles)]
+        if found:
+            prev = words[i - 1].lower() if i else ""
+            ok = (not prev or prev in GENERIC or prev in LEADS_IN or prev.isdigit()
+                  or (prev.islower() and prev.endswith(("ing", "ed")) and not _has(prev, titles)))
+            return found[0] if ok else None
+    return None
+
+
+def short_names(name: str) -> set[str]:
+    """"U.S. Coast Guard" -> {"U.S. Coast Guard", "Coast Guard"}; "Department of the Navy" -> also "Navy"."""
+    out = {name}
+    for pre in ("U.S. ", "US ", "United States ", "Department of the ", "Department of "):
+        if name.startswith(pre) and len(name) - len(pre) >= 4:
+            out.add(name[len(pre):])
+    return out
+
+
+def _has(phrase: str, text: str) -> bool:
+    """Whole-word, case-insensitive containment after normalizing quotes and whitespace."""
+    p = norm(phrase).strip(' ."\'…,;:()')
+    return bool(p) and re.search(r"(?<!\w)" + re.escape(p) + r"(?!\w)", norm(text)) is not None
+
+
+def check_sentence(s: Sentence, rows: list[dict], counts: str, agencies_in_week: set[str],
+                   extra_quotes: tuple[str, ...] = ()) -> list[str]:
+    """Problems with one sentence; empty means it may be used. rows: the topic's postings, digest order,
+    each with title, agency, department, location, text."""
+    t = s.text.strip()
+    problems = []
+    if "!" in t:
+        problems.append("exclamation mark")
+    if META.search(t):
+        problems.append("refers to its own inputs")
+    quotes = QUOTED.findall(t)
+    allq = " ".join(r["text"] + " " + r["title"] for r in rows)
+    for q in quotes:
+        if not (_has(q, allq) or any(norm(q).strip(' .,') == norm(x).strip(' .,') for x in extra_quotes)):
+            problems.append(f"quote not in the postings: {q}")
+    bare = QUOTED.sub(" ", t)
+    if HYPE.search(bare):
+        problems.append(f"banned word: {HYPE.search(bare).group(0)}")
+    covered = []
+    for m in s.mentions:
+        if not 1 <= m.posting <= len(rows):
+            problems.append(f"mention of posting {m.posting}, which isn't listed")
+            continue
+        r = rows[m.posting - 1]
+        field = {"title": r["title"], "agency": r["agency"] + " | " + r["department"],
+                 "location": r["location"], "duties": r["text"]}[m.field]
+        if not _has(m.words, t):
+            problems.append(f"mention not in the sentence: {m.words}")
+        elif not _has(m.words, field):
+            problems.append(f"{m.field} of posting {m.posting} doesn't say: {m.words}")
+        else:
+            covered.append(m.words)
+    # Numbers must be counts from code, or sit inside words checked against a posting.
+    rest = bare
+    for w in covered:
+        rest = re.sub(re.escape(w), " ", rest, flags=re.I)
+    extra = (numbers(rest) | spelled_numbers(rest)) - numbers(counts)
+    # A labelled count ("cybersecurity: 17") named in a sentence with numbers must come with its own number.
+    said = numbers(rest) | spelled_numbers(rest)
+    if said:
+        for name, n in re.findall(r"(?:^|[:;.] )([A-Za-z][^:;.\n]{2,80}?): ([\d,]+)\b", counts, re.M):
+            if name.lower() not in ("other", "not labelled", "postings") and _has(name, rest) \
+                    and n.replace(",", "") not in said:
+                problems.append(f"the count for {name} is {n}")
+        # Kind labels also match by any distinctive word ("cybersecurity" for "IT and cybersecurity").
+        kinds = re.search(r"^By kind of work[^:]*: (.*)$", counts, re.M)
+        for name, n in re.findall(r"([^:;]+): ([\d,]+)", kinds.group(1) if kinds else ""):
+            name = name.strip()
+            keys = [w for w in re.findall(r"[a-z]{5,}", name.lower()) if w not in GENERIC] or [name]
+            if name.lower() not in ("other", "not labelled") and any(_has(k, rest) for k in keys) \
+                    and n.replace(",", "") not in said and f"the count for {name} is {n}" not in problems:
+                problems.append(f"the count for {name} is {n}")
+    if PROPORTION.search(rest):
+        problems.append(f"proportion the code doesn't compute: {PROPORTION.search(rest).group(0)}")
+    if extra:
+        problems.append(f"numbers not in the counts: {', '.join(sorted(extra))}")
+    # Any agency named must be the agency of a posting in this topic, not just any agency.
+    mine = {norm(r["agency"]) for r in rows} | {norm(r["department"]) for r in rows}
+    for a in agencies_in_week:
+        if _has(a, rest) and not any(_has(a, x) for x in mine):
+            problems.append(f"agency with no posting here: {a}")
+    # Every other proper name or acronym must be found in these postings.
+    corpus = " ".join(" ".join((r["title"], r["agency"], r["department"], r["location"], r["text"])) for r in rows)
+    for m in CAPS.finditer(rest):
+        ph = m.group(0).strip(".'")
+        words = ph.split()
+        if m.start() == len(rest) - len(rest.lstrip()):     # first word of the sentence may just be capitalized
+            words = words[1:]
+        ph = " ".join(words).strip(".'")
+        if ph and norm(ph) not in ALWAYS_OK and not _has(ph, corpus):
+            problems.append(f"name not found in these postings: {ph}")
+    titles = " | ".join(r["title"] for r in rows)   # a role must be a posting's title, not just named in its duties
+    toks, roles = list(re.finditer(r"[A-Za-z][\w&'/\-]*", rest)), []
+    for j, tk in enumerate(toks):
+        if ROLE.fullmatch(tk.group(0)):
+            nxt = toks[j + 1] if j + 1 < len(toks) else None
+            if nxt and rest[tk.end():nxt.start()] == " " and nxt.group(0).lower() not in GENERIC:
+                continue  # a modifier ("chief" in "chief data officer"); the noun at the end is checked
+            words = [x.group(0) for x in toks[max(0, j - 4): j + 1]]
+            role = _role_ok(words, titles)
+            if not role:
+                problems.append(f"job title not found in these postings: {' '.join(words)}")
+            else:
+                roles.append(role)
+    # One agency and a title in the same sentence: some posting must be that title at that agency.
+    named = {a for r in rows for x in (r["agency"], r["department"]) if x for a in short_names(x) if _has(a, rest)}
+    named = {a for a in named if not any(a != b and _has(a, b) for b in named)}   # "Navy" inside "Department of the Navy"
+    if len(named) == 1:
+        a = next(iter(named))
+        for role in roles:
+            if not any(_has(role, r["title"]) and (_has(a, r["agency"]) or _has(a, r["department"])) for r in rows):
+                problems.append(f"no {role} posting at {a}")
+    return problems
+
+
+def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_week: set[str],
+              extra_quotes: tuple[str, ...] = (), log=None) -> str | None:
+    """2-4 sentences on what this topic's jobs are, every sentence checked in code. A draft with any failing
+    sentence is regenerated once with the problems listed; failing sentences of the final draft are dropped
+    (and logged). None if nothing passes."""
+    user = f"Section: {key}\n\nCounts:\n{counts}\n\nPostings:\n{digest}"
+    best, report = None, []
+    for attempt in (1, 2):
+        r = _parse(Synthesis, SYNTH_SYSTEM.format(guide=GUIDES[key]), user, effort="medium", max_tokens=4000)
+        checked = [(s, check_sentence(s, rows, counts, agencies_in_week, extra_quotes)) for s in r.sentences[:4]]
+        ok = [s.text.strip() for s, p in checked if not p]
+        bad = [{"sentence": s.text, "problems": p} for s, p in checked if p]
+        report.append({"topic": key, "attempt": attempt, "kept": ok, "dropped": bad})
+        if best is None or len(ok) > len(best):
+            best = ok
+        if not bad:
+            break
+        user += ("\n\nAn earlier draft had sentences that failed these checks; write it again without them:\n"
+                 + "\n".join(f"- {b['sentence']} ({'; '.join(b['problems'])})" for b in bad))
+    if log:
+        for x in report:
+            log(x)
+    return " ".join(best) if best else None
 
 
 class ItemNote(BaseModel):
