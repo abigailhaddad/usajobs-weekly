@@ -126,3 +126,47 @@ def item_note(title: str, agency: str, text: str) -> str | None:
     n = _parse(ItemNote, NOTE_SYSTEM, f"Title: {title}\nAgency: {agency}\n\nAnnouncement:\n{text[:12000]}",
                effort="low", max_tokens=1500)
     return n.note.strip() if quote_in(n.quote, text) else None
+
+
+# ── Copyediting (worst-edited postings) ───────────────────────────────────
+
+class EditError(BaseModel):
+    quote: str          # the erroneous text with a few words around it, copied exactly
+    fix: str            # the corrected text, or a short note ("sentence ends there") when nothing can replace it
+    kind: Literal["misspelling", "wrong word", "grammar", "punctuation", "missing or extra space",
+                  "missing or garbled text", "leftover template text"]
+
+
+class Copyedit(BaseModel):
+    errors: list[EditError]
+
+
+COPYEDIT_SYSTEM = """You copyedit one federal job announcement from USAJobs and list its clear errors.
+
+Count only clear errors: misspellings, wrong words ("under dose supervision" for "close"), grammar errors
+("this position may requires"), broken punctuation ("submission.."), missing or extra spaces
+("mustprovide", "position.Please"), sentences cut off or garbled, and template text left in ("[insert date]").
+
+Leave out judgment calls: comma splices, style choices, variant spellings, capitalization of job titles
+or programs, legal or HR terms of art, abbreviations, and anything that might be intentional. When in
+doubt, leave it out. Each error once, even if it repeats.
+
+The text was extracted from the web page, which can add a space where formatting changes inside a word
+("applicabl e" was "applicable" with part in italics). Never count a space inside a word as an error.
+
+quote: copy the error with a few words on each side, exactly as it appears, character for character,
+including the mistake. fix: the corrected words, or a short note when nothing can replace it."""
+
+
+def copyedit(title: str, agency: str, text: str) -> list[EditError]:
+    """Clear errors whose quote is found word for word in the posting; any other is dropped."""
+    r = _parse(Copyedit, COPYEDIT_SYSTEM, f"Title: {title}\nAgency: {agency}\n\nAnnouncement:\n{text[:40000]}",
+               effort="medium", max_tokens=8000)
+    seen, out = set(), []
+    for e in r.errors:
+        k = norm(e.quote)
+        if k in seen or norm(e.fix) == k or not quote_in(e.quote, text, min_len=6):
+            continue
+        seen.add(k)
+        out.append(e)
+    return out

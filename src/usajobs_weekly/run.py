@@ -25,6 +25,7 @@ TOPICS = {  # key: (Buttondown tag, subject prefix)
     "spc": ("Schedule Policy/Career jobs", "Schedule Policy/Career postings"),
     "weird": ("Weird jobs", "Weird federal jobs"),
     "short": ("Blink-and-you-missed-it jobs", "Blink-and-you-missed-it federal jobs"),
+    "edits": ("Worst-edited job postings", "Worst-edited federal job postings"),
 }
 
 
@@ -34,7 +35,8 @@ def last_full_week(today: dt.date) -> dt.date:
 
 
 def facts_line(name: str, this: int, prior: list[int], extra: str = "") -> str:
-    return (f"{name}: {this} this week. Previous weeks, most recent first: {', '.join(map(str, prior))}."
+    return (f"{name}: {this} this week."
+            + (f" Previous weeks, most recent first: {', '.join(map(str, prior))}." if prior else "")
             + (f" {extra}" if extra else ""))
 
 
@@ -73,6 +75,47 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
                                         f"time{'s' if r['prior_year_count'] != 1 else ''} in the year before", note))
         sections = [("Rare jobs posted this week", lines)]
         how = "Postings in an occupational series that was posted fewer than 10 times in the 365 days before this week."
+    elif key == "edits":
+        from . import edits
+        h = edits.hits(wk)
+        cands = edits.candidates(wk, h)
+        posts = []
+        for _, r in cands.iterrows():
+            if use_llm:
+                page = edits.fetch_page(r["usajobsControlNumber"])
+                if page is None:  # can't confirm on the live page: leave the posting out
+                    print(f"edits: {r['usajobsControlNumber']} page not fetched, left out", file=sys.stderr)
+                    continue
+                errs = llm.copyedit(r["positionTitle"], r["hiringAgencyName"], str(r["text"]))
+                live = [e for e in errs if llm.quote_in(e.quote, page, min_len=6)]
+                if len(live) < len(errs):
+                    print(f"edits: {r['usajobsControlNumber']} dropped {len(errs) - len(live)} not on the live page: "
+                          + "; ".join(e.quote for e in errs if e not in live), file=sys.stderr)
+                errs = live
+                shown = [f"“{e.quote.strip()}” → {e.fix.strip()}" for e in errs]
+            else:  # screen only: a preview for checking, never sent (count stays 0)
+                own = h[(h["usajobsControlNumber"] == r["usajobsControlNumber"]) & ~h["template"]]
+                errs = own.drop_duplicates("match")["match"].tolist()
+                shown = [f"“{m}” ({k})" for m, k in own.drop_duplicates("match")[["match", "kind"]].values]
+            posts.append((len(errs), r, shown))
+        posts = sorted(posts, key=lambda x: -x[0])[:5]
+        lines = []
+        for k, r, shown in posts:
+            lines.append(render.line(r, f" — {k} error{'s' if k != 1 else ''}"))
+            lines += [f"  - {render.esc(x)}" for x in shown[:8]] + ([f"  - …and {k - 8} more"] if k > 8 else [])
+        tmpl = edits.template_errors(wk, h)
+        tlines = [f"- “{render.esc(t.match)}”: in {t.postings} postings from {t.agencies} "
+                  f"agenc{'ies' if t.agencies != 1 else 'y'}, e.g. {render.job_url(t.example)}"
+                  for t in tmpl.itertuples()]
+        sections = [("The most errors this week", lines), ("Copied into many postings", tlines)]
+        n = len(posts) if use_llm else 0
+        extra = (f"The screen flagged {h.loc[~h['template'], 'usajobsControlNumber'].nunique()} postings with "
+                 f"errors of their own, out of {len(wk)} opened this week.")
+        how = ("A code screen finds misspellings, run-together words, doubled words, missing spaces, leftover "
+               "template text and garbled characters, and ranks postings by errors of their own (an error whose "
+               "surrounding text is in 3 or more postings counts as a template error and is listed separately). "
+               "Claude copyedits the top 10 for clear errors only, leaving out judgment calls; every error shown is "
+               "quoted word for word from the posting and found on the live usajobs.gov page, both checked in code.")
     elif key == "spc":
         if not use_llm:
             print("spc: skipped (needs the LLM to read each candidate)", file=sys.stderr)
@@ -145,7 +188,7 @@ def main(argv=None) -> int:
             ap.error(f"unknown topic {k}; known: {', '.join(TOPICS)}")
     wk = data.load_week(week)
     history = data.load_history(week)
-    prior = prior_counts(week, [k for k in keys if k != "spc"]) if not a.no_llm else {}
+    prior = prior_counts(week, [k for k in keys if k not in ("spc", "edits")]) if not a.no_llm else {}
     a.out.mkdir(parents=True, exist_ok=True)
     for k in keys:
         e = build(k, week, wk, history, prior, use_llm=not a.no_llm)

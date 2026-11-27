@@ -1,0 +1,30 @@
+# Words the worst-edited screen treats as spelled right. Government, military, medical and trade terms
+# that general English word lists lack. One per line, lowercase. Add a word when the screen flags it
+# and it is used correctly; say where it came from in a comment.
+# Seeded 2026-11-27 from the week of Oct 5, 2026.
+amedd          # Army Medical Department
+designee
+decisionmaker
+decisionmakers
+decisionmaking
+foodservice
+hardcopy
+helpdesk
+homecare
+inservice      # in-service training
+licensure
+licensures
+lifecycle
+lifecycles
+materiel       # military equipment and supplies
+operatory      # dental treatment room
+pipefitter
+skillset
+telework
+trach          # tracheostomy
+usajobs
+workgroup
+worksite
+recordkeeping
+timeframe
+timeframes
