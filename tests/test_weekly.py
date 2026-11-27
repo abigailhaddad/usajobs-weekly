@@ -33,6 +33,36 @@ def test_senior_tech_edges():
     assert sel.unknown_pay(df) == ["QQ-4"]
 
 
+def test_pay_crosswalk_real_mappings():
+    eq = sel.gs_equivalent
+    assert eq("NH", "04") == 15                       # AcqDemo band IV is GS-14 to 15: straddles, counted at its top
+    assert eq("NH", "03") == 13
+    assert eq("CN", "81") == sel.SENIOR and eq("CN", "53") == 13       # CFPB table: 81 = SES, 53 = GS-13
+    assert eq("IR", "04") == 14 and eq("IR", "01") == 15               # IRS payband
+    assert eq("SK", "15") == 14 and eq("SK", "16") == 15               # SEC: 15 is supervisory GS-14
+    assert eq("FG", "14") == 14 and eq("IP", "00") == sel.SENIOR       # FAA FG = GS; DISL above GS-15
+    # same letters, different labs: keyed by hiringAgencyName
+    assert eq("ND", "5", "Naval Sea Systems Command") == 15
+    assert eq("ND", "3", "Naval Facilities Engineering Systems Command") == 14   # GS-12 to 14: straddles 13/14
+    assert eq("DB", "4", "U.S. Army Corps of Engineers") == 14 and eq("DB", "4", "Defense Health Agency") == 15
+    assert eq("ZA", "4", "National Institute of Standards and Technology") == 14
+    assert eq("ND", "5", "Some Other Command") is None                # lab not on file: unknown, not guessed
+    assert eq("ND", "5") is None
+
+
+def test_no_equivalence_and_unsourced_plans_are_not_mapped():
+    assert sel.gs_equivalent("WG", "15") is None and sel.gs_equivalent("VM", "15") is None
+    assert sel.gs_equivalent("SV", "K") is None       # unsourced: postings say GS-15, no official table found
+    df = frame(post(1, plan="WG", lo="10", hi="15"), post(2, plan="SV", lo="J", hi="K"),
+               post(3, plan="ND", lo="5", hi="5", agency="Some Other Command"),
+               post(4, series=("2210",), plan="NH", lo="04", hi="04"))
+    assert sel.unknown_pay(df) == ["ND-5 (Some Other Command)", "SV-K"]   # no_equivalence plans aren't gaps
+    assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["4"]
+    assert list(sel.short_window(frame(post(5, plan="ND", lo="3", hi="3", close="2026-11-17",
+                                            agency="Naval Facilities Engineering Systems Command")))
+                ["usajobsControlNumber"]) == ["5"]
+
+
 # ── short window ───────────────────────────────────────────────────────────
 
 def test_short_window_counts_early_closure_and_skips_cancelled_and_low_grades():

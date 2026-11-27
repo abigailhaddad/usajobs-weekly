@@ -24,27 +24,52 @@ def _grade_key(g) -> str:
     return str(int(s)) if s.isdigit() else s
 
 
-def gs_equivalent(plan, max_grade) -> int | None:
-    """Highest GS grade this posting's top grade is equivalent to (16 = above GS-15), or None if unknown."""
+NO_EQUIVALENCE = set(_PAY.get("no_equivalence") or {})
+
+
+def _grade_table(plan: str, agency) -> dict:
+    """A plan's grade table. Plans whose letters mean different bands at different agencies (DoD labs) keep
+    one table per hiringAgencyName under "agencies"; an agency not listed there gets no table."""
+    table = (_PAY.get("plans") or {}).get(plan) or {}
+    if "agencies" in table:
+        table = table["agencies"].get(str(agency or "").strip()) or {}
+    return table
+
+
+def gs_equivalent(plan, max_grade, agency=None) -> int | None:
+    """Highest GS grade this posting's top grade is equivalent to (16 = above GS-15), or None if unknown
+    or if the plan has no GS equivalence (pay_equivalents.yaml, no_equivalence)."""
     plan = str(plan or "").strip().upper()
     if plan in GS_LIKE:
         return grade(max_grade)
     if plan in SENIOR_PLANS:
         return SENIOR
-    table = (_PAY.get("plans") or {}).get(plan) or {}
+    table = _grade_table(plan, agency)
     v = {_grade_key(k): v for k, v in table.items() if k != "source"}.get(_grade_key(max_grade))
     return SENIOR if v == "senior" else (int(v) if v is not None else None)
 
 
+def _agencies(df: pd.DataFrame):
+    return df["hiringAgencyName"] if "hiringAgencyName" in df else [None] * len(df)
+
+
 def at_least_gs(df: pd.DataFrame, gs: int) -> pd.Series:
-    return pd.Series([(gs_equivalent(p, g) or 0) >= gs for p, g in zip(df["payScale"], df["maximumGrade"])],
-                     index=df.index)
+    return pd.Series([(gs_equivalent(p, g, a) or 0) >= gs
+                      for p, g, a in zip(df["payScale"], df["maximumGrade"], _agencies(df))], index=df.index)
 
 
 def unknown_pay(df: pd.DataFrame) -> list[str]:
-    """Plan/grade pairs seen with no GS equivalent on file (logged, so gaps in the crosswalk are visible)."""
-    return sorted({f"{p}-{_grade_key(g)}" for p, g in zip(df["payScale"], df["maximumGrade"])
-                   if gs_equivalent(p, g) is None})
+    """Plan/grade pairs seen with no GS equivalent on file (logged, so gaps in the crosswalk are visible).
+    Plans listed under no_equivalence are left out: they are known to have none. For a plan keyed by agency,
+    the agency is added, since the same band means different grades at different agencies."""
+    out = set()
+    for p, g, a in zip(df["payScale"], df["maximumGrade"], _agencies(df)):
+        plan = str(p or "").strip().upper()
+        if plan in NO_EQUIVALENCE or gs_equivalent(p, g, a) is not None:
+            continue
+        keyed = "agencies" in ((_PAY.get("plans") or {}).get(plan) or {})
+        out.add(f"{p}-{_grade_key(g)}" + (f" ({a})" if keyed else ""))
+    return sorted(out)
 
 
 def series(v) -> list[str]:

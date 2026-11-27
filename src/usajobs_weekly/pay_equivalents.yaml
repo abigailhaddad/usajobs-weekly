@@ -1,17 +1,627 @@
 # GS-grade equivalents for pay plans other than the General Schedule, for topics with a GS cutoff
-# (senior tech: GS-15 and up; blink: GS-13 and up). select.gs_equivalent() reads this.
+# (senior tech: GS-15 and up; blink: GS-14 and up). select.gs_equivalent() reads this.
 #
-# Each plan maps its grade/band/level (as USAJobs writes it in minimumGrade/maximumGrade) to the HIGHEST
-# GS grade it is equivalent to; "senior" means above GS-15 (SES-level). A plan or grade not listed here is
-# not counted as equivalent to anything, and the run log lists the ones it saw, so gaps are visible.
-# Every entry needs a source: an OPM or agency document that states the equivalence.
+# Each plan maps its grade/band/level (as USAJobs writes it in maximumGrade, "04" read as "4") to the HIGHEST
+# GS grade it is equivalent to; "senior" means above GS-15 (SES-level). A band covering GS-14 and GS-15 maps to
+# 15; the comments mark every band that STRADDLES a cutoff (covers 13 and 14, or 14 and 15), because counting
+# it at its top decides whether its postings are in. A plan or grade not listed here is not counted as
+# equivalent to anything, and the run log lists the ones it saw, so gaps are visible.
+#
+# Where the same letters mean different bands at different agencies (DoD labs, Commerce), the plan has an
+# "agencies:" table keyed by the posting's hiringAgencyName; an agency not listed there gets no mapping.
+#
+# Every entry has a source: the official document that states the equivalence, its URL, and the quoted line.
+# Federal Register band tables that are printed as graphics are quoted as a transcription of the table row.
+# Posting text ("NH-IV (equivalent to GS-14/15)") was used only as a cross-check, never as the source.
+#
+# Built 2026-11-27 from the plan/grade pairs in Sep 28 - Nov 22, 2026 postings. Plans with no GS equivalence
+# are under no_equivalence (not logged as gaps). Plans whose postings state an equivalence that no official
+# document confirms are under unsourced: they are NOT applied, and stay in the gap log until a source is found.
 
-identity:          # the GS grade is the grade
-  plans: [GS, GG, GL, GM]
-  source: "GG (DCIPS/excepted, GS-equivalent grades), GL (law enforcement), GM (former GM): same grades as GS (OPM Guide to Data Standards, pay plan table)"
+identity:          # the grade number is the GS grade
+  plans: [GS, GG, GL, GM, FG, GP, GW, CO]
+  source: >-
+    GG (DCIPS/excepted, GS-equivalent grades), GL (law enforcement), GM (former GM): same grades as GS (OPM Guide
+    to Data Standards, pay plan table).
+    FG (FAA): USAJobs pay plan code list, https://data.usajobs.gov/api/codelist/payplans : "FG | Similar To The
+    General Schedule"; FAA's grade pages pair them one to one, e.g. jobs.faa.gov/static/Grades_Eng (Wayback
+    http://web.archive.org/web/20251210134614/https://jobs.faa.gov/static/Grades_Eng): "Examples of GS-13/FG-13
+    (Equivalent I Band) Level Specialized".
+    GP: OPM fact sheet "Pay Plans", https://www.opm.gov/policy-data-oversight/pay-leave/pay-administration/fact-sheets/pay-plans/ :
+    "GP - Physicians and dentists covered by the General Schedule classification system and GS base pay ranges
+    who receive title 38 market pay instead of locality pay (formerly GS)." (Total pay is far above GS rates.)
+    GW: OPM "Salary Table 2026-GW", https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/salary-tables/26Tables/html/GW.aspx :
+    "Wildland Firefighters under Pay Plan GW Special Base Rates at Grades GS-1 through GS-15"; 5 U.S.C. 5332a.
+    CO: FSA Handbook 27-PM (Rev. 1), para. 682, https://www.fsa.usda.gov/Internet/FSA_File/27-pm.pdf : "The CO pay
+    plan mirrors the Federal GS pay plan." (Posted CO minimums equal 2026 GS-5 and GS-3 step 1 Rest of U.S.)
 
 senior:            # senior pay plans, above GS-15
-  plans: [ES, SL, ST, IE, EX]
-  source: "ES Senior Executive Service, SL senior-level, ST scientific/professional, IE SES-equivalent intelligence, EX Executive Schedule (OPM Guide to Data Standards)"
+  plans: [ES, SL, ST, IE, EX, IP, SO, SW]
+  source: >-
+    ES Senior Executive Service, SL senior-level, ST scientific/professional, IE SES-equivalent intelligence, EX
+    Executive Schedule (OPM Guide to Data Standards).
+    IP (Defense Intelligence Senior Level; NGA, Navy, DCSA postings say "Defense Intelligence Senior Level (DISL)"):
+    10 U.S.C. 1607(a), https://www.law.cornell.edu/uscode/text/10/1607 : "any defense intelligence position that,
+    as determined by the Secretary— (1) is classifiable above grade GS–15 of the General Schedule".
+    SO (SEC): USAJobs code list, https://data.usajobs.gov/api/codelist/payplans : "SO | Sec Employees Formerly Under
+    The ES Pay Plan".
+    SW (TSA): OPM 2004 LEO report, Appendix C (Wayback
+    http://web.archive.org/web/20121010175450/http://www.opm.gov/oca/leo_report04/appendixC.asp): "TSA Senior
+    Executive Service Plan (TSES) - TSA has a pay plan for its senior executives that provides higher pay levels
+    than the Governmentwide SES pay plan. ... CPDF pay plan code: SW."; TSA MD 1100.30-24,
+    https://tsa.gov/sites/default/files/foia-readingroom/1100.30-24_transportation_security_executive_service_program.pdf :
+    "TSA follows the provisions of the DHS SES Program".
 
-plans: {}          # PLAN: {GRADE: highest GS equivalent (int) or "senior", ..., source: "..."}
+plans:             # PLAN: {GRADE: highest GS equivalent (int) or "senior", ..., source: "..."}
+  # ── DoD Civilian Acquisition Workforce demo (AcqDemo): same bands at every DoD agency ──────────────
+  NH:   # Business Management and Technical Management Professional
+    2: 11
+    3: 13
+    4: 15   # STRADDLES 14/15: band IV is GS-14 through GS-15 (Senior tech counts it at its top, 15)
+    # "13" (1 posting, USMC 888376000) is not an AcqDemo band (bands are I-IV); its text asks for "GS-11 grade
+    # level or NH-02", i.e. an NH-III job. Left unmapped (logged) rather than guessed.
+    source: >-
+      Civilian Acquisition Workforce Personnel Demonstration Project (AcqDemo), 82 FR 52104 (Nov 9, 2017),
+      Table 5, https://www.govinfo.gov/content/pkg/FR-2017-11-09/html/2017-24226.htm :
+      "Business Management and Technical Management Professional (NH) ... II ... 5-11 ... III ... 12-13 ...
+      IV ... 14-15". Bands unchanged by the only later AcqDemo notice, 91 FR 36580 (June 17, 2026).
+  NJ:   # Technical Management Support
+    2: 8
+    3: 11
+    4: 13
+    source: >-
+      AcqDemo, 82 FR 52104 (Nov 9, 2017), Table 5, https://www.govinfo.gov/content/pkg/FR-2017-11-09/html/2017-24226.htm :
+      "Technical Management Support (NJ) ... II ... 5-8 ... III ... 9-11 ... IV ... 12-13"
+  NK:   # Administrative Support
+    1: 4
+    2: 7
+    3: 10
+    source: >-
+      AcqDemo, 82 FR 52104 (Nov 9, 2017), Table 5, https://www.govinfo.gov/content/pkg/FR-2017-11-09/html/2017-24226.htm :
+      "Administrative Support (NK) ... I ... 1-4 ... II ... 5-7 ... III ... 8-10"
+
+  # ── DoD lab demonstration projects (STRL). The same letters mean different bands at different labs, so
+  # these are keyed by hiringAgencyName. Which notice governs which lab: DoD notice 2026-07695 (Apr 21, 2026),
+  # Appendix B "Authorized STRLs and Federal Register Notices". Several band tables are graphics in the
+  # Federal Register; for those the quote is a transcription of the table row from the govinfo PDF page.
+  ND:
+    agencies:
+      Naval Sea Systems Command:   # NSWC/NUWC Warfare Centers (all 65 ND postings checked: Warfare Center units)
+        4: 13
+        5: 15   # STRADDLES 14/15: ND-V is GS-14 through GS-15
+        6: senior
+        source: >-
+          STRL Personnel Demonstration Project at the Naval Sea Systems Command Warfare Centers, 62 FR 64050
+          (Dec 3, 1997), Figure 2 "Career Paths & Broad Bands" (graphic, p. 64055),
+          https://www.govinfo.gov/content/pkg/FR-1997-12-03/pdf/97-31625.pdf : Scientific/Engineering
+          "GS 1-4 | 5-8 | 9-11 | 12-13 | 14-15 | ST/SL" over "ND I | II | III | IV | V | VI"; and 65 FR 52453
+          (2000): "replace 'ST/SL' with 'SSTM' as the label for broad band level ND-VI".
+      Naval Facilities Engineering Systems Command:   # NAVFAC EXWC
+        3: 14   # STRADDLES 13/14: ND-III is GS-12 through GS-14 (Blink counts it at its top, 14)
+        source: >-
+          DoD STRL Personnel Demonstration Project in NAVFAC EXWC, 86 FR 14084 (Mar 12, 2021),
+          https://www.federalregister.gov/documents/full_text/text/2021/03/12/2021-05172.txt :
+          "ND-III begins at GS-12, step 1, and ends at GS-14, step 10."
+      Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):   # NIWC Atlantic/Pacific
+        4: 13
+        source: >-
+          STRL Personnel Management Demonstration Project, SSC Atlantic and Pacific, 76 FR 1924 (Jan 11, 2011),
+          Figure 2-1 (graphic, p. 1935), https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf :
+          ND row "1 = GS 1-4, 2 = 5-9, 3 = 9-11, 4 = 12-13, 5 = 14-15"
+  NT:
+    agencies:
+      Naval Sea Systems Command:   # Administrative/Technical career path
+        3: 10
+        4: 12
+        5: 14   # STRADDLES 13/14: NT-V is GS-13 through GS-14
+        6: 15   # STRADDLES 14/15: NT-VI is GS-14 through GS-15
+        source: >-
+          62 FR 64050 (Dec 3, 1997), Figure 2 (graphic, p. 64055),
+          https://www.govinfo.gov/content/pkg/FR-1997-12-03/pdf/97-31625.pdf : Administrative/Technical
+          "GS 1-4 | 5-8 | 9-10 | 11-12 | 13-14 | 14-15" over "NT I | II | III | IV | V | VI"
+      Naval Facilities Engineering Systems Command:   # Administrative/Professional career path
+        2: 11
+        3: 13
+        4: 15   # STRADDLES 14/15: NT-IV is GS-14 through GS-15
+        source: >-
+          86 FR 14084 (Mar 12, 2021), https://www.federalregister.gov/documents/full_text/text/2021/03/12/2021-05172.txt :
+          "The NT-II pay band has been expanded to encompass the GS-05 to GS-11 grade equivalent and the NT-III
+          pay band has been modified to include the GS-12 to GS-13 grade equivalent." Figure 1 (graphic,
+          p. 14093): NT "I 1-4, II 5-11, III 12-13, IV 14-15".
+  NG:
+    agencies:
+      Naval Sea Systems Command:
+        3: 8
+        4: 10
+        source: >-
+          62 FR 64050 (Dec 3, 1997), Figure 2 (graphic, p. 64055),
+          https://www.govinfo.gov/content/pkg/FR-1997-12-03/pdf/97-31625.pdf : General Support
+          "GS 1-4 | 5-6 | 7-8 | 9-10 | 11-12" over "NG I | II | III | IV | V"
+      Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):
+        2: 6
+        source: >-
+          76 FR 1924 (Jan 11, 2011), Figure 2-1 (graphic, p. 1935),
+          https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf : NG "1 = 1-4, 2 = 5-6, 3 = 7-8"
+  "NO":   # quoted: bare NO is YAML for false
+    agencies:
+      Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):   # Administrative Specialist/Professional
+        3: 10
+        4: 12
+        5: 13
+        6: 15   # STRADDLES 14/15: NO-6 is GS-14 through GS-15
+        source: >-
+          76 FR 1924 (Jan 11, 2011), Figure 2-1 (graphic, p. 1935),
+          https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf : NO "1 = 1-4, 2 = 5-8,
+          3 = 9-10, 4 = 11-12, 5 = 13, 6 = 14-15"
+      Office of Naval Research:   # NRL (DC, Stennis) and ONR HQ use the same NO bands
+        2: 10
+        3: 12
+        4: 13
+        5: 15   # STRADDLES 14/15: NO-V is GS-14 through GS-15
+        source: >-
+          U.S. Naval Research Laboratory Personnel Management Demonstration Project, 64 FR 33970 (June 24, 1999),
+          Figure 3 (graphic, p. 33985), https://www.govinfo.gov/content/pkg/FR-1999-06-24/pdf/99-15984.pdf :
+          "Administrative Specialist and Professional (NO)": I 1-4, II 5-10, III 11-12, IV 13, V 14-15. Same
+          for ONR HQ: 75 FR 77380 (Dec 10, 2010), Figure 3 (p. 77393),
+          https://www.govinfo.gov/content/pkg/FR-2010-12-10/pdf/2010-30876.pdf
+  NC:
+    agencies:
+      Office of Naval Research:
+        2: 7
+        source: >-
+          64 FR 33970 (June 24, 1999), Figure 3 (graphic, p. 33985),
+          https://www.govinfo.gov/content/pkg/FR-1999-06-24/pdf/99-15984.pdf : "Administrative Support (NC)":
+          I 1-4, II 5-7, III 8-10
+  NP:
+    agencies:
+      Office of Naval Research:
+        3: 13
+        source: >-
+          64 FR 33970 (June 24, 1999), Figure 3 (graphic, p. 33985),
+          https://www.govinfo.gov/content/pkg/FR-1999-06-24/pdf/99-15984.pdf : "S&E Professional (NP)": I 1-4,
+          II 5-10, III 11-13, IV 14-15
+  NR:
+    agencies:
+      Office of Naval Research:
+        3: 10
+        source: >-
+          64 FR 33970 (June 24, 1999), Figure 3 (graphic, p. 33985),
+          https://www.govinfo.gov/content/pkg/FR-1999-06-24/pdf/99-15984.pdf : "S&E Technical (NR)": I 1-4,
+          II 5-8, III 9-10, IV 11-12, V 13
+      Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):
+        4: 12
+        source: >-
+          76 FR 1924 (Jan 11, 2011), Figure 2-1 (graphic, p. 1935),
+          https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf : NR "1 = 1-4, 2 = 5-8,
+          3 = 9-10, 4 = 11-12, 5 = 13"
+  NM:   # Supervisor/Manager
+    agencies:
+      Commander, Naval Information Warfare Systems Command (NAVWARSYSCOM):
+        4: 14   # STRADDLES 13/14: NM-4 is GS-12 through GS-14
+        5: 15   # STRADDLES 14/15: NM-5 is GS-14 through GS-15
+        source: >-
+          76 FR 1924 (Jan 11, 2011), https://www.govinfo.gov/content/pkg/FR-2011-01-11/pdf/2011-237.pdf :
+          "The five distinct career paths within SSC STRL are: ... and Supervisor/Manager (NM)." Figure 2-1
+          (graphic, p. 1935): NM "2 = 6-8, 3 = 9-11, 4 = 12-14, 5 = 14-15, 6 = PSTC (above GS-15)"
+      Naval Air Systems Command:
+        4: 14   # STRADDLES 13/14: NM-IV is GS-13 through GS-14
+        5: 15   # STRADDLES 14/15: NM-V is GS-14 through GS-15
+        source: >-
+          STRL Personnel Management Demonstration Project, NAVAIR (NAWCAD and NAWCWD), 76 FR 8530 (Feb 14, 2011),
+          https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt : "(3) Band IV is a
+          supervision and management track covering GS-13, step 1, through GS-14, step 10." "(4) Band V is a
+          supervision and management track covering GS-14, step 1, through GS-15, step 10."
+  BN:   # Naval Nuclear Propulsion Program, NNSA demo Engineering and Scientific career path
+    4: 15   # STRADDLES 14/15: Pay Band IV is GS-14/GS-15
+    source: >-
+      NNSA demonstration project final plan, 72 FR 72776 (Dec 21, 2007),
+      https://www.federalregister.gov/documents/full_text/text/2007/12/21/07-6144.txt : "(1) Engineering and
+      Scientific Career Path ... Pay Band III (GS-12/GS-13) / Pay Band IV (GS-14/GS-15)". BN is that career path
+      at Navy: USAJobs code list (https://data.usajobs.gov/api/codelist/payplans) "Employees in the Naval Nuclear
+      Propulsion Program Engineering and Scientific Career Path under the National Nuclear Security
+      Administration demonstration project"; conversion: 86 FR 52653 (Sept 22, 2021).
+  DP:   # NAVAIR professional
+    agencies:
+      Naval Air Systems Command:
+        3: 11
+        4: 13
+        5: 15   # STRADDLES 14/15: Band V is GS-14 through GS-15
+        6: senior   # SSTM; not in the NAVAIR notice (5 DP bands) - see source
+        source: >-
+          STRL Personnel Management Demonstration Project, NAVAIR (NAWCAD and NAWCWD), 76 FR 8530 (Feb 14, 2011),
+          p. 8538, https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt :
+          "(3) Band III is an intermediate developmental track covering GS-9, step 1, through GS-11, step 10."
+          "(4) Band IV is a full-performance technical track covering GS-12, step 1, through GS-13, step 10."
+          "(5) Band V includes senior technical positions covering GS-14, step 1, through GS-15, step 10."
+          DP-6: 79 FR 43722 (July 28, 2014), https://www.federalregister.gov/documents/2014/07/28/2014-17657 ,
+          authorizes SSTM positions "classified above the GS-15 level"; posting 889269600: "positions which
+          exceed the DP-05 (GS-15 equivalent)".
+  DT:   # NAVAIR technician
+    agencies:
+      Naval Air Systems Command:
+        3: 10
+        4: 12
+        source: >-
+          76 FR 8530 (Feb 14, 2011), https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt :
+          "(3) Band III is a full-performance technical track covering GS-9, step 1 through GS-10, step 10."
+          "(4) Band IV is a senior technical track covering GS-11, step 1 through GS-12, step 10."
+  DA:   # NAVAIR administrative
+    agencies:
+      Naval Air Systems Command:
+        3: 10
+        4: 12
+        5: 13
+        6: 15   # STRADDLES 14/15: Band VI is GS-14 through GS-15
+        source: &navair_ds >-
+          76 FR 8530 (Feb 14, 2011), https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt
+          (same wording for DS and DA): "(3) Band III is a developmental/full performance track covering GS-9,
+          step 1, through GS-10, step 10." "(4) Band IV is a full performance track covering GS-11, step 1,
+          through GS-12, step 10." "(5) Band V is a senior specialist track covering GS-12, step 1, through
+          GS-13, step 10." "(6) Band VI is an expert specialist track covering GS-14, step 1, through GS-15,
+          step 10."
+  DS:   # NAVAIR specialist
+    agencies:
+      Naval Air Systems Command:
+        3: 10
+        4: 12
+        5: 13
+        6: 15   # STRADDLES 14/15: Band VI is GS-14 through GS-15
+        source: *navair_ds
+  DG:   # NAVAIR general/clerical
+    agencies:
+      Naval Air Systems Command:
+        3: 6
+        source: >-
+          76 FR 8530 (Feb 14, 2011), https://www.federalregister.gov/documents/full_text/text/2011/02/14/2011-3094.txt :
+          "(3) Band III ... includes mid-range full-performance technicians/assistants/secretaries covering GS-5,
+          step 1, through GS-6, step 10."
+  DB:   # Army lab demos, engineers & scientists
+    agencies:
+      U.S. Army Corps of Engineers:   # ERDC (all 5 postings name ERDC)
+        4: 14   # STRADDLES 13/14: band IV is GS-12 through GS-14
+        source: &erdc >-
+          S&T Laboratory Personnel Management Demonstration Project, U.S. Army Engineer Waterways Experiment
+          Station (now ERDC), 63 FR 14580 (Mar 25, 1998), Table 3 (graphic, p. 14586),
+          https://www.federalregister.gov/documents/1998/03/25/98-5425 . Footnote text: "Pay band IV positions
+          equivalent to GS-12 through GS-14 involve research work". Table rows (transcribed): E&S Technicians
+          III = GS-8 to 10, IV = GS-11 to 12; Administrative II = GS-5 to 10, III = GS-11 to 12; General Support
+          III = GS-6 to 7, IV = GS-8 to 9. ERDC postings cite "Federal Register Vol. 63, No. 57, dated March 25,
+          1998". The table does not print the pay-plan letters; DB/DE/DJ/DK are matched to families from the
+          Army MRMC notice of the same month and from the postings.
+      Defense Health Agency:   # DHA R&D Activity, Fort Detrick (formerly USAMRDC)
+        3: 14   # STRADDLES 13/14: DB-III is GS-13 through GS-14
+        4: 15
+        source: &dha >-
+          STRL Personnel Demonstration Project, DHA R&D Activity, 91 FR 58853 (Sep 17, 2026), Figure 1
+          "Occupational Families and Pay Bands" (graphic, p. 58858),
+          https://www.federalregister.gov/documents/2026/09/17/2026-19092 : Engineers & Scientists (DB)
+          II = 5-12, III = 13-14, IV = 15, V = above 15; Administrative (DJ) III = 11-12, IV = 13-14, V = 15; text
+          p. 58857: "for the occupational series 1102 and 1105, the DJ-03 pay band range will be GS-11 through
+          GS-13". Same in USAMRDC's 2026 chart, https://mrdc-pdp.health.mil/assets/docs/payout/pdppaychart2026.pdf
+      HQDA Field Operating Agencies and Staff Support Agencies:   # Army Research Institute (ARI)
+        3: 13
+        5: 15
+        source: >-
+          DoD STRL Personnel Demonstration Project, U.S. Army Research Institute for the Behavioral and Social
+          Sciences, 85 FR 76038 (Nov 27, 2020), pp. 76045-46,
+          https://www.federalregister.gov/documents/2020/11/27/2020-26165 : "(3) Band III is a full-performance
+          technical track covering GS-12, step 1 through GS-13, step 10." "(5) Band V includes
+          supervisor/manager/senior technical positions covering GS-15, step 1 through GS-15, step 10."
+      Army Transformation and Training Command:   # DEVCOM Armaments Center (ARDEC), Picatinny
+        6: senior
+        source: >-
+          STRL demo, ARDEC, 76 FR 3744 (Jan 20, 2011), Table 1, p. 3752,
+          https://www.federalregister.gov/documents/2011/01/20/2011-976 : "E&S ... GS-01-04 ... GS-05-11 ...
+          GS-12-13 ... GS-14 ... GS-15 ... >GS-15". (The other lab under this command, AFC STRL, 89 FR 13548,
+          has no DB-6.)
+  DE:
+    agencies:
+      U.S. Army Corps of Engineers:   # ERDC technicians
+        3: 10
+        4: 12
+        source: *erdc
+      HQDA Field Operating Agencies and Staff Support Agencies:   # ARI, Business & Technical
+        3: 13
+        4: 14
+        source: >-
+          85 FR 76038 (Nov 27, 2020), https://www.federalregister.gov/documents/2020/11/27/2020-26165 :
+          "(3) Band III is a full performance track covering GS-12, step 1 through GS-13, step 10."
+          "(4) Band IV includes first-level supervisors and senior technical personnel covering GS-14, step 1
+          through GS-14, step 10."
+      Army Transformation and Training Command:   # DEVCOM C5ISR Center (the one DE posting)
+        3: 13   # AFC STRL (same command, 89 FR 13548) has DE III = GS-12 to 14; either reading is below 15
+                # but they differ at the Blink cutoff (14). The posting names C5ISR, so C5ISR's 13 is used.
+        source: >-
+          CECOM RDEC (now C5ISR) S&T Reinvention Laboratory demo, 66 FR 54872 (Oct 30, 2001), p. 54877,
+          https://www.federalregister.gov/documents/2001/10/30/01-27065 : "Business & Technical (B&T) (Pay Plan
+          DE) ... Band III is a full performance track covering GS-12, step 1 through GS-13, step 10."
+  DJ:
+    agencies:
+      U.S. Army Corps of Engineers:   # ERDC administrative
+        2: 10
+        3: 12
+        source: *erdc
+      Defense Health Agency:
+        3: 13   # GS-11 to 12, except series 1102/1105 where DJ-03 is GS-11 to 13; top of the wider range used
+        source: *dha
+  DK:
+    agencies:
+      U.S. Army Corps of Engineers:   # ERDC general support
+        3: 7
+        4: 9    # posting 887717300 says "DK-04 (GS-08 - GS-10)"; either way far below 14
+        source: *erdc
+  DR:
+    agencies:
+      Air Force Elements, U.S. Strategic Command:   # Joint Warfare Analysis Center (JWAC), Dahlgren
+        3: 14
+        source: >-
+          STRL Personnel Management Demonstration Project in the Joint Warfare Analysis Center, 85 FR 29414
+          (May 15, 2020), p. 29420, https://www.federalregister.gov/documents/2020/05/15/2020-10481 :
+          "1. S&E (Pay Plan DR) ... Band III includes the current GS-14;"
+  DO:
+    agencies:
+      Air Force Materiel Command:   # Air Force Research Laboratory
+        2: 13
+        3: 14
+        source: >-
+          STRL Personnel Management Demonstration Project, Department of the Air Force, AFRL, 75 FR 53076
+          (Aug 30, 2010), p. 53084, https://www.federalregister.gov/documents/2010/08/30/2010-21355 :
+          "The Business Management and Professional career path broadband level I includes the current GS-07
+          through GS-11; level II, GS-12 and GS/GM-13; level III, GS/GM-14; and level IV, GS/GM-15."
+
+  # ── Civilian agency pay-band systems ───────────────────────────────────────────────────────────────
+  FV:   # FAA Core Compensation. FAA: "There is no one-to-one relationship between current GS/FG grades and the
+        # new FAA pay bands"; its per-series grade pages give the equivalences below. 12 = H, 13 = I, 14 = J hold
+        # in every series page found. L (2 postings) has no source and is left unmapped.
+    D: 6
+    F: 9
+    G: 11
+    H: 12
+    I: 13
+    J: 14   # 5 of 117 FV-J postings say "GS-14/15"; FAA's series pages say GS-14/FG-14 = J
+    K: 15   # STRADDLES 14/15 by series: FAA's 201 page says GS-15 = K, but 24 of 33 FV-K postings say GS-14
+    source: >-
+      FAA "AVIATOR - Specialized Experience" grade pages, jobs.faa.gov/static/Grades_Eng, Grades_Admin,
+      Grades_201, Grades_344 (live site 403; Wayback copies 2024-Oct 2026, e.g.
+      http://web.archive.org/web/20251210134614/https://jobs.faa.gov/static/Grades_Eng): "Examples of GS-13/FG-13
+      (Equivalent I Band) Level Specialized", "Examples of GS-14/FG-14 (Equivalent J Band) Level Specialized",
+      "Examples of GS-11/FG-11 (Equivalent G Band) Level Specialized", "Examples of GS-9/FG-9 (Equivalent F Band)
+      Level Specialized Experience", "Examples of GS-15 (Equivalent K Band) Level Specialized Experience",
+      "Examples of GS-4/FG-4 (Equivalent D Band)". FAA Core Compensation page (Wayback
+      http://web.archive.org/web/20130216193719/https://jobs.faa.gov/FAACoreCompensation.htm): "There is no
+      one-to-one relationship between current GS/FG grades and the new FAA pay bands."
+  NN:   # NNSA demo, Engineering & Scientific
+    4: 15   # STRADDLES 14/15: GS-14-GS-15
+    source: &nnsa >-
+      NNSA "Working at NNSA" (base pay levels as of January 2026),
+      https://www.energy.gov/nnsa/leadership-and-offices/working-nnsa : "Engineering & Scientific (NN) GS-5-GS-8
+      ... GS-9-GS-11 ... GS-12-GS-13 ... GS-14-GS-15"; "Professional, Technical & Administrative (NQ) GS-5-GS-8
+      ... GS-9-GS-12 ... GS-13-GS-14 ... GS-15"; "Nuclear Materials Courier (NV) GS-8-GS-10 ... GS-11 ... GS-12
+      ... GS-13". Same bands in 72 FR 72776 (Dec 21, 2007), https://www.govinfo.gov/content/pkg/FR-2007-12-21/pdf/07-6144.pdf
+  NQ:   # NNSA demo, Professional, Technical & Administrative
+    2: 12
+    3: 14   # STRADDLES 13/14: GS-13-GS-14
+    4: 15
+    source: *nnsa
+  NV:   # NNSA demo, Nuclear Materials Courier
+    1: 10
+    3: 12
+    source: *nnsa
+  EN:   # NNSA excepted service
+    3: 13
+    4: 15   # STRADDLES 14/15: GS-14 thru GS-15
+    5: senior
+    source: >-
+      "2022 NNSA pay tables", p. 10, "2022 EXCEPTED SERVICE (EN) PAY RANGES",
+      https://www.energy.gov/sites/default/files/2022-01/2022%20NNSA%20pay%20tables.pdf (columns: Base, Minimum,
+      Maximum, Salary Range Equivalency, Work Level Equivalency): "III $68,299 $108,769 GS-12/1 to GS-14/5 GS-12
+      thru GS-13"; "IV $95,973 $153,530 GS-14/1 to 136% of GS-15/1 GS-14 thru GS-15"; "V $135,468 $176,300 SL
+      min. rate to EX-IV Above GS-15". Newest official EN table found (2022).
+  ZP:   # Commerce CAPS and NIST APMS: same ZP bands in both
+    2: 10
+    3: 12
+    4: 14   # STRADDLES 13/14: GS 13-14
+    5: 15
+    source: &caps >-
+      Commerce OHRM, "Guide to Position Classification For Managers and Supervisors, Department of Commerce
+      Alternative Personnel System" (Sept 2018), "CAPS Pay Band Framework" (live URL behind Cloudflare; Wayback
+      http://web.archive.org/web/20250324012136/https://www.commerce.gov/sites/default/files/2019-03/Position%20Classification%20Guide%20for%20Managersfinal9-18.pdf):
+      "(ZP) Scientific & Engineering ZP I II III IV V / GS Equivalent GS 1–6 7–10 11–12 13–14 15"; "(ZT) ... GS
+      1–4 5–8 9–10 11–12 13"; "(ZA) Administrative ZA I II III IV V / GS Equivalent GS 1–6 7–10 11–12 13–14 15";
+      "(ZS) Support ... GS 1–2 3–4 5–6 7–8 9–10". NIST's own 2026 pay tables,
+      https://www.nist.gov/document/2026-rus-pay-chart : "Pay Plan: ZP ... GS Range 1-6 7-10 11-12 13-14 15-15",
+      "ZT ... GS Range 1-4 5-8 9-10 11-12 13-13", "ZS ... GS Range 1-2 3-4 5-6 7-8 9-10".
+  ZT:
+    2: 8
+    3: 10
+    4: 12
+    5: 13
+    source: *caps
+  ZS:
+    4: 8
+    source: *caps
+  ZA:   # NIST's ZA bands differ from the rest of Commerce
+    agencies:
+      National Institute of Standards and Technology:
+        2: 11
+        3: 13
+        4: 14
+        5: 15
+        source: >-
+          NIST "2026 Alternative Personnel Management System, NIST Pay Tables" (effective Jan 11, 2026),
+          https://www.nist.gov/document/2026-rus-pay-chart : "ADMINISTRATIVE Pay Plan: ZA ... Band I II III IV V
+          GS Range 1-8 9-11 12-13 14-14 15-15"
+      National Oceanic and Atmospheric Administration: &caps_za
+        2: 10
+        3: 12
+        4: 14   # STRADDLES 13/14: GS 13-14
+        5: 15
+        source: *caps
+      Bureau of Economic Analysis: *caps_za
+      Office of the Secretary: *caps_za
+  IR:   # IRS manager payband
+    1: 15   # STRADDLES 14/15: Senior Manager, GS-14 and GS-15
+    2: 13
+    4: 14
+    5: 13
+    6: 12
+    7: 11
+    8: 10
+    10: 8
+    source: >-
+      IRM 6.959.1, IRS Payband System (Aug 26, 2026), https://www.irs.gov/irm/part6/irm_06-959-001 : "Previously
+      classified at the GS-14 and GS-15 grade level, designated by IR payband code IR-01."; "Previously classified
+      at the GS-11, GS-12, and GS- 13 grade levels, designated by IR payband code IR-02."; "Each FM payband has a
+      minimum rate equal to step 1 and a maximum rate equal to step 10 rate of the GS grade encompassed in the
+      payband."; "GS-14 (or equivalent) or above, this includes GS-14, GS-15, IR-04, IR-03 and IR-01". IR-03..IR-13
+      matched to GS-15..GS-5 by the 2026 IR salary table,
+      https://jobs.irs.gov/sites/default/files/2026-01/2026%20IR%20Salary%20Tables.pdf : "IR-04 107,446
+      139,684", "IR-05 90,925 118,204" (= 2026 GS-14 and GS-13 step 1 to step 10).
+  IA:   # DCIPS pay bands at NGA
+    agencies:
+      National Geospatial-Intelligence Agency:
+        2: 10
+        3: 13
+        4: 14   # STRADDLES 13/14: GS 13-14
+        source: >-
+          NGA "Benefits & Pay" (as of Jan 11, 2026), https://www.nga.mil/careers/Benefits_&_Pay.html : "NGA does
+          not align to the General Schedule. ... The table below shows basic salary ranges and equivalent GS grade
+          levels"; "2 7 - 10 $43,106 $79,349 3 11 - 13 $63,795 $124,266 4 13 - 14 $90,925 $146,848 5 15".
+  CN:   # CFPB
+    53: 13
+    71: 15
+    81: senior
+    source: >-
+      CFPB "CFPB base pay band ranges", https://www.consumerfinance.gov/about-us/careers/pay-scales/ : "Pay grade
+      GS equivalent Min Mid Max ... 53 GS-13 $105,158 $124,914 $149,667 ... 71 GS-15 $129,823 $171,695 $220,434
+      ... 81 SES $151,464 $183,298 $222,463"
+  SK:   # SEC
+    11: 11
+    12: 12
+    13: 13
+    14: 14
+    15: 14   # supervisory GS-14
+    16: 15
+    17: 15   # supervisory GS-15
+    # SK-0 (4 postings, $0 salary) is unmapped.
+    source: >-
+      SEC "Pay Parity Implementation Plan and Report" (Mar 6, 2002), https://www.sec.gov/news/studies/payparity.htm
+      (sec.gov blocks scripts; read at
+      http://web.archive.org/web/2020id_/https://www.sec.gov/news/studies/payparity.htm): "Most staff will be
+      placed within levels 1 through 17, as opposed to the current 15 general schedule grades. The two additional
+      levels are supervisory levels"; "Table 2: Proposed Supervisory Levels GS-Scale Proposed Scale GS-14
+      (non-supervisory) Level 14 GS-14 (supervisory) Level 15 GS-15 (non-supervisory) Level 16 GS-15
+      (supervisory) Level 17". Levels 1-13 = GS-1-13 follows from that (only 15 and 17 are added); the current
+      SEC pay table (https://www.sec.gov/about/careers/sec-compensation) keeps the 17-level shape.
+  CL:   # U.S. Courts Court Personnel System. A PAY LINK at step 25, not a classification equivalence:
+        # each CL level spans steps 1-61, much wider than one GS grade.
+    agencies:
+      U.S. Courts:   # (OPM's code list assigns CL to FDIC wage leaders; U.S. Courts uses it for CPS)
+        23: 7
+        24: 8
+        25: 9
+        26: 10
+        27: 11
+        28: 12
+        29: 13
+        30: 14
+        31: 15
+        source: >-
+          "COURT PERSONNEL SYSTEM Base Pay Rates - Table 00 Effective January 12, 2026",
+          https://www.uscourts.gov/sites/default/files/document/cps_base_pay_rates_-_table_00_2026.pdf : "Step 25
+          for each Classification Level in this table is linked to the General Schedule as follows: CL-21, step 25 =
+          GS-3, step 1 CL-25, step 25 = GS-9, step 1 CL-29, step 25 = GS-13, step 1 CL-22, step 25 = GS-5, step 1
+          CL-26, step 25 = GS-10, step 1 CL-30, step 25 = GS-14, step 1 CL-23, step 25 = GS-7, step 1 CL-27, step 25
+          = GS-11, step 1 CL-31, step 25 = GS-15, step 1 CL-24, step 25 = GS-8, step 1 CL-28, step 25 = GS-12, step 1"
+
+# ── No GS equivalence. Pay is set on another basis (prevailing local wages, Title 38, statute, fee, NAF),
+# so the grade number is not a GS grade (WG-10 is not GS-10). Not mapped, and not logged as gaps.
+# Code descriptions quoted from the USAJobs pay plan code list, https://data.usajobs.gov/api/codelist/payplans
+# (fetched 2026-11-27). A salary-based rule (top of range >= GS-15 or GS-14 step 1) was proposed, not applied.
+no_equivalence:
+  WG: &fws "Federal Wage System: hourly prevailing-rate schedules (5 U.S.C. 5343), own grade scale. Code list: 'Nonsupervisory Pay Schedules--Federal Wage System'"
+  WL: "Federal Wage System. Code list: 'Leader Pay Schedules--Federal Wage System'"
+  WS: "Federal Wage System. Code list: 'Supervisory Pay Schedules--Federal Wage System'"
+  WD: "Federal Wage System. Code list: 'Production Facilitating Nonsupervisory--Federal Wage System'"
+  WN: "Federal Wage System. Code list: 'Production Facilitating Supervisory--Federal Wage System'"
+  WB: "Federal Wage System. Code list: 'Wage Positions Under The Federal Wage System Not Otherwise Designated'"
+  WJ: "Federal Wage System. Code list: 'Hopper Dredge Schedule--Federal Wage System'"
+  WO: "Federal Wage System. Code list: 'Navigational Lock And Dam Operation And Maintenance Positions ... Leader Federal Wage System'"
+  WY: "Federal Wage System. Code list: 'Navigational Lock And Dam Operation And Maintenance Positions ... Non-Supervisory--Federal Wage System'"
+  WA: "Federal Wage System. Code list: 'Navigation Lock And Dam Operation And Maintenance Positions ... Supervisory--Federal Wage System'"
+  WU: "Federal Wage System. Code list: 'Aircraft, Electronic Equipment, And Optical Instrument Overhaul And Repair In Puerto Rico--Nonsupervisory Federal Wage System'"
+  XA: "Federal Wage System. Code list: 'Special Overlap Area Rate Schedule--Nonsupervisory--Federal Wage System'"
+  XB: "Federal Wage System. Code list: 'Special Overlap Area Rate Schedule--Leader--Federal Wage System'"
+  XE: "Federal Wage System. Code list: 'Supervisors Of Negotiated Rate Employees--Federal Wage System'"
+  XF: "Federal Wage System. Code list: 'Floating Plant (Other Than Hopper Dredge) Schedule--Nonsupervisory--Federal Wage System'"
+  XG: "Federal Wage System. Code list: 'Floating Plant (Other Than Hopper Dredge) Schedule--Leader--Federal Wage System'"
+  XH: "Federal Wage System. Code list: 'Floating Plant (Other Than Hopper Dredge) Schedule--Federal Wage System'"
+  WM: "Code list: 'Maritime Pay Schedules--5 U.S.C. 5348'. (VHA also posts physicians under WM-15 at $240k-$400k, a miscoding; the salary rule would catch them.)"
+  BB: "Negotiated wage rates. Code list: 'Nonsupervisory--Negotiated Pay Employees.'"
+  BL: "Negotiated wage rates. Code list: 'Leader--Negotiated Pay Employees.'"
+  KB: "GPO negotiated craft rates. Code list: 'Government Printing Office Negotiated Rates For Bookbinders'"
+  KE: "GPO negotiated rates. Code list: 'Non-Craft--Nonsupervisory'"
+  KI: "GPO negotiated craft rates. Code list: 'Government Printing Office Negotiated Rates For Compositors'"
+  KM: "GPO negotiated craft rates. Code list: 'Government Printing Office Negotiated Rates For Presspersons'"
+  NA: "Nonappropriated fund wage schedule. Code list: 'Nonappropriated Funds--Nonsupervisory And Nonleader--Federal Wage System'"
+  NL: "Nonappropriated fund wage schedule. Code list: 'Nonappropriated Funds--Leader--Federal Wage System'"
+  NS: "Nonappropriated fund wage schedule. Code list: 'Nonappropriated Funds--Supervisory--Federal Wage System'"
+  NF: "Every NF posting Sep 28 - Nov 22, 2026 (1,937) is a DoD nonappropriated-fund (MWR) pay band (Navy CNIC, USMC, Army IMCOM, Air Force), set by DoD NAF policy, not GS. NOTE: the USAJobs code list gives NF to 'Employees in the National Nuclear Security Administration's Future Leaders Career Path'; no NNSA NF posting was seen. If NNSA starts posting NF, this entry needs an agency split."
+  VN: "VA Title 38 nurse pay (38 U.S.C. 7451). Code list: 'Nursing'"
+  VM: "VA Title 38 physician/dentist pay (38 U.S.C. 7431). Code list: 'Medical And Dental'"
+  VP: "VA Title 38. Code list: 'Clinical Podiatrists And Optometrists Schedule'"
+  VC: "VA Canteen Service pay. Code list: 'Canteen Service'"
+  VE: "VA Canteen Service executive pay. Code list: 'Veterans Canteen Service Executives Only'"
+  FB: "VHA uses FB for fee-basis jobs (all 14 postings are 'Fee Basis' or paid per visit). Code list gives FB to 'Officers (Similar To The Senior Executive Service)', which these are not."
+  FE: "VHA uses FE for fee-basis jobs (all 3 postings are 'Fee Basis'). Code list: 'Senior Foreign Service (SFS)', which these are not."
+  SB: "VHA fee-basis job (1 posting). Code list: 'Clerical Schedule'."
+  AD: "Administratively determined pay, set by each agency outside any grade structure. Code list: 'Administratively Determined'. Grade numbers vary by agency and are not GS grades."
+  SR: "Code list: 'Statutory Rates Not Elsewhere Specified'"
+  EE: "Experts and consultants, pay set administratively. Code list: 'Expert (Other)'"
+  ZZ: "Code list: 'Not Applicable - Without Compensation'"
+  CC: "Public Health Service Commissioned Corps: uniformed pay grades O-4..O-6 (37 U.S.C. 201(a)), not GS. Code list: 'Commissioned Corps Of The Public Health Service'"
+  CY: "Contract education (DoD child/youth programs). Code list: 'Contract Education--School Year'"
+  CE: "Contract education (Bureau of Indian Education). Code list: 'Contract Education--Year Long'"
+  TP: "DoDEA teachers: pay set by reference to urban school districts, 20 U.S.C. 903(c); 5 U.S.C. 5102(c)(22) excludes teachers from GS classification."
+  LE: "Secret Service Uniformed Division ranks and steps set by statute, 5 U.S.C. 10203(a); no GS grade."
+  IJ: "Immigration Judge Schedule, four statutory levels (Pub. L. 104-208 sec. 371(c)), set against SES pay."
+  HS: "House Employees Schedule, 2 U.S.C. 293: 'such number of compensation levels as the committee deems appropriate'."
+  UA: "U.S. Postal Service schedule. OPM: 'The USPS uses its own Rate Schedule Codes (RSC), in place of the General Schedule (GS)'."
+  CR: "U.S. Courts court reporters: the grade is a certification level ('Level 4: Starting salary plus 15%'), not a GS grade."
+  DC: "DHS Cybersecurity Talent Management System. 6 CFR 158.405: 'Exemption from General Schedule position classification'."
+  DL: "DHS Cybersecurity Talent Management System executive track. 6 CFR 158.405 (no GS classification)."
+  AT: "FAA air traffic controller pay (ATSPP): the code is facility level x career level (e.g. 'JK'); FAA's ATSPP band table (form AHB-300, https://natca.org/wp-content/uploads/2025/04/ATSPP-Pay-Band-2025.pdf) has no GS column. No document states a GS equivalence."
+
+# ── Unsourced: the postings themselves state a GS equivalence, but no official document was found that
+# does. NOT applied (gs_equivalent returns None, and they stay in the gap log). Evidence is posting text.
+unsourced:
+  SV: "TSA core compensation bands. Postings consistently say SV-D = GS-5/6, F = GS-9, G = GS-10/11, H = GS-12, I = GS-13, J = GS-14, K = GS-15. TSA: 'although TSA's current plan is a mirror image of GS, the agency is not officially on the GS scale' (https://tsa.gov/about/employee-stories/one-year-later-pay-plans-impact-tsa). No TSA band table found in MDs 1100.51-1, 1100.30-29, 1100.30-32, 1100.53-4, 1100.53-8."
+  CT: "CFTC: 2026 pay table has salaries only. Postings put CT-16 above GS-15 ('GS/CT-15' required)."
+  CG: "FDIC: compensation page has salaries only; postings use 'CG/GS-n'."
+  CM: "FDIC managerial: postings say 'CM-00 ... equivalent to above the CG/GS-15'; no FDIC document found."
+  EM: "FDIC executive-level (code list: 'FDIC Executive-Level Positions Only'); no statement of SES/above-GS-15 equivalence found."
+  EL: "FHFA: no table found; postings use 'EL/GS-13/14/15'."
+  VH: "Farm Credit Administration: salaries only; postings say VH-39 = GS-13, VH-40 = GS-14, VH-41 = GS-15, VH-42 above GS-15."
+  CU: "NCUA: 'the NCUA does not follow the General Schedule (GS) Pay Scale' (https://ncua.gov/about/careers/pay-benefits); postings say 'CU/GS-12/13/14'."
+  SS: "NCUA Senior Staff Positions; no GS/SES equivalence found."
+  NB: "OCC: 'the OCC does not follow the General Schedule (GS) Pay Scale'; postings put NB-6 at GS-13, NB-7 at GS-14, NB-8 at GS-15."
+  MC: "Millennium Challenge Corp publishes its band-to-GS table (https://www.mcc.gov/careers/compensation/: '3A GS-15 ... 3B GS-14 ... 4A GS-13'), but USAJobs MC grades are GS-like numbers (9-15, 0), not MCC band codes, and the 'MC-15' posting's salary ($172,377-$224,598) is band 2C, 'SES-SL'. The posted grade can't be mapped reliably."
+  RC: "FDA Title 21 (Cures Act) bands have an official GS table (https://www.fda.gov/about-fda/jobs-fda/title-21-career-fields-pay: 'Non-Managerial A-C 11-13 Senior-Level D-F 14-15+'), but USAJobs grade is always 00; the band is only in the posting text."
+  FP: "Foreign Service. State's 3 FAM 2657 table (FS-01 = GS-15 ...) is 'State Only' and 'not intended to be directly applicable for ... pay setting'. All FP postings seen are other agencies (Peace Corps etc.), and Peace Corps posting 889674900 says 'FP-5 (GS-9)', 'FP-4 (GS-11/12)', which differs from State's table."
+  PT: "GAO says it does not use the General Schedule; postings imply PT-I = GS-11, PT-II = GS-13, PT-III = GS-14."
+  PG: "GPO: 44 U.S.C. 305 has no GS link; posted PG-9, 12, 15 salaries equal GS DC rates exactly."
+  PQ: "GPO police; nothing found; salaries are not GS."
+  CP: "Capitol Police civilians: every posting follows CP-n = GS-(n+2) ('CP-04 level (GS-06 equivalent)'); no Capitol Police document found. Note the offset."
+  LP: "Capitol Police / Supreme Court; no schedule found."
+  CS: "U.S. Courts / Court of Appeals for Veterans Claims (code list: 'Communications Analysts'); posted salaries match GS DC rates."
+  JS: "U.S. Courts Judiciary Salary Plan: the 2026 JSP table matches OPM's GS table cell for cell at grades 1-15, but no document states an equivalence. DC Courts (17 of 27 JS postings) has no GS equivalence: D.C. Code 11-1726(a) fixes pay 'without regard to chapter 51 and subchapter III of chapter 53 of title 5'. Code list gives JS to the Smithsonian Secretary."
+  TR: "Mint/BEP police: 5 U.S.C. 5378(a) sets only a GS-7 floor and GS-15 cap; postings say 'TR-09/GS-09'."
+  IS: "Postal Inspection Service posting; code list gives IS to the Smithsonian. OPM 2004: 'The ISLE schedule mirrors the General Schedule (GS)' without naming code IS."
+  IC: "FEMA Incident Management Cadre (Stafford Act 306(b)); posted IC salaries equal GS rates at the same number, no FEMA document found."
+  IT: "FEMA Stafford Act 306(b)(1) hourly employees; no GS reference."
+  EV: "FAA Executive Compensation Plan covers 'Officers, Executives and Senior Professionals' (https://www.faa.gov/jobs/career_fields/executive_positions), but no document states SES or above-GS-15 equivalence."
+  EP: "DIA (code list: 'Defense Intelligence Senior Executive Service'); the two postings are non-supervisory DCIPS at $151,661-$209,600, so the code may be miscoded; not confirmed."
+  SN: "NRC (code list: 'Senior Level System'); nrc.gov blocked; not confirmed above GS-15."
+  AJ: "NRC administrative judges ($209,600); nrc.gov blocked; not confirmed."
+  DN: "Defense Nuclear Facilities Safety Board pay bands DN-I..DN-V; dnfsb.gov lists dollar ranges only, no GS equivalence."
+  NY: "AmeriCorps (code list: 'All Other Positions In The Corporation For National And Community Service'); not researched (1 posting, $22-51k)."
