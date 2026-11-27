@@ -103,3 +103,27 @@ def test_email_and_url_parts_ignored():
 
 def test_gov_words_loaded():
     assert {"materiel", "worksite", "designee"} <= edits.dictionary()
+
+
+def test_meta_prose_rejected(monkeypatch):
+    bad = "This week 5 postings were listed. The facts provided do not include figures from recent weeks."
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.Intro(paragraph=bad))
+    assert llm.intro("X", "X: 5 this week.") is None
+    good = "This week 5 postings were listed."
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.Intro(paragraph=good))
+    assert llm.intro("X", "X: 5 this week.") == good
+
+
+def test_spc_note_about_the_passage_is_blanked(monkeypatch):
+    text = "As a condition of employment for accepting this position, you will be serving in Schedule Policy/Career."
+    j = llm.SPCJudgment(verdict="position_is_schedule_pc", quote=text,
+                        what_the_job_does="The passage does not describe the duties.")
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: j)
+    out = llm.classify_spc("Job", "Agency", text, text)
+    assert out is not None and out.what_the_job_does == ""
+
+
+def test_postings_containing_counts_template_quotes():
+    texts = edits.normalized_texts(pd.DataFrame({"text": ["a  Religions;\nspiritual b", "religions; spiritual", "x", None]}))
+    assert edits.postings_containing(texts, "religions; spiritual") == 2
+    assert edits.postings_containing(texts, "") == 0

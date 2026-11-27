@@ -77,15 +77,22 @@ Decide whether THIS posting's position is itself in Schedule Policy/Career:
 - other.
 
 quote: copy the single sentence from the announcement that decides it, character for character.
-what_the_job_does: one plain sentence on the job itself, from the announcement. No adjectives of your own."""
+what_the_job_does: one plain sentence on what the person in the job does, from the announcement's duties.
+No adjectives of your own. If the announcement doesn't describe the duties, leave it empty. Never write
+about the announcement, passages or text themselves."""
 
 
 def classify_spc(title: str, agency: str, context: str, full_text: str) -> SPCJudgment | None:
     """Claude's verdict, or None when its quote is not in the posting (then the posting is left out)."""
     j = _parse(SPCJudgment, SPC_SYSTEM,
-               f"Title: {title}\nAgency: {agency}\n\nPassages where the terms appear:\n{context}",
+               f"Title: {title}\nAgency: {agency}\n\nPassages where the terms appear:\n{context}"
+               f"\n\nFull announcement (for the duties):\n{full_text[:12000]}",
                effort="low", max_tokens=2000)
-    return j if quote_in(j.quote, full_text) else None
+    if not quote_in(j.quote, full_text):
+        return None
+    if META.search(j.what_the_job_does or ""):
+        j.what_the_job_does = ""
+    return j
 
 
 # ── Narrative ─────────────────────────────────────────────────────────────
@@ -96,9 +103,15 @@ class Intro(BaseModel):
 
 INTRO_SYSTEM = """You write the opening of one section of a weekly email about federal job postings on USAJobs.
 
-Two to three plain sentences. Say what stands out this week compared with recent weeks, using only the
-facts given. Use only numbers that appear in the facts, written the same way. No adjectives like
+Two to three plain sentences. Say what stands out this week, compared with recent weeks when earlier
+weeks are given (if none are given, don't mention other weeks at all). Use only the facts given, and
+never refer to "the facts", the data you were given, or what is missing from it. Use only numbers that appear in the facts, written the same way. No adjectives like
 "striking" or "notable", no advice to the reader, no exclamation marks, no closing summary."""
+
+
+# Prose about the model's own inputs ("the facts provided", "the passage does not describe") is dropped.
+META = re.compile(r"\b(?:facts?|passages?|provided|announcement (?:text|passages)|does not (?:describe|say|include)|"
+                  r"cannot be compared|no (?:figures|data)|not (?:given|available))\b", re.I)
 
 
 def numbers(s: str) -> set[str]:
@@ -108,7 +121,7 @@ def numbers(s: str) -> set[str]:
 def intro(topic: str, facts: str) -> str | None:
     """A short intro, or None if it uses a number the facts don't contain."""
     p = _parse(Intro, INTRO_SYSTEM, f"Section: {topic}\n\nFacts:\n{facts}", effort="medium").paragraph.strip()
-    return p if numbers(p) <= numbers(facts) else None
+    return p if numbers(p) <= numbers(facts) and not META.search(p) else None
 
 
 class ItemNote(BaseModel):
@@ -125,7 +138,7 @@ rests on, copied character for character, in quote."""
 def item_note(title: str, agency: str, text: str) -> str | None:
     n = _parse(ItemNote, NOTE_SYSTEM, f"Title: {title}\nAgency: {agency}\n\nAnnouncement:\n{text[:12000]}",
                effort="low", max_tokens=1500)
-    return n.note.strip() if quote_in(n.quote, text) else None
+    return n.note.strip() if quote_in(n.quote, text) and not META.search(n.note) else None
 
 
 # ── Copyediting (worst-edited postings) ───────────────────────────────────

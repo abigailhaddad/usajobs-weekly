@@ -228,3 +228,13 @@ def fetch_page(cn: str) -> str | None:
             return page_text(r.read().decode("utf-8", errors="ignore"))
     except Exception:
         return None
+
+
+def normalized_texts(wk: pd.DataFrame) -> list[str]:
+    return [re.sub(r"\s+", " ", t).lower() for t in wk["text"].fillna("").astype(str)]
+
+
+def postings_containing(texts: list[str], quote: str) -> int:
+    """How many of the week's postings contain this quote (whitespace and case ignored)."""
+    q = re.sub(r"\s+", " ", quote).strip().lower()
+    return sum(q in t for t in texts) if q else 0

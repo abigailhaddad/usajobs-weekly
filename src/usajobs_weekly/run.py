@@ -80,6 +80,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
         h = edits.hits(wk)
         cands = edits.candidates(wk, h)
         posts = []
+        week_norm = edits.normalized_texts(wk) if use_llm else []
         for _, r in cands.iterrows():
             if use_llm:
                 page = edits.fetch_page(r["usajobsControlNumber"])
@@ -91,7 +92,10 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
                 if len(live) < len(errs):
                     print(f"edits: {r['usajobsControlNumber']} dropped {len(errs) - len(live)} not on the live page: "
                           + "; ".join(e.quote for e in errs if e not in live), file=sys.stderr)
-                errs = live
+                # An error whose quote is in 3+ of this week's postings is a template error, not this posting's own.
+                errs = [e for e in live if edits.postings_containing(week_norm, e.quote) < edits.TEMPLATE_MIN]
+                if len(errs) < len(live):
+                    print(f"edits: {r['usajobsControlNumber']} {len(live) - len(errs)} template errors moved out", file=sys.stderr)
                 shown = [f"“{e.quote.strip()}” → {e.fix.strip()}" for e in errs]
             else:  # screen only: a preview for checking, never sent (count stays 0)
                 own = h[(h["usajobsControlNumber"] == r["usajobsControlNumber"]) & ~h["template"]]
@@ -104,13 +108,17 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
             lines.append(render.line(r, f" — {k} error{'s' if k != 1 else ''}"))
             lines += [f"  - {render.esc(x)}" for x in shown[:8]] + ([f"  - …and {k - 8} more"] if k > 8 else [])
         tmpl = edits.template_errors(wk, h)
+        tmpl_top, tmpl_n = (tmpl.iloc[0]["match"], int(tmpl.iloc[0]["postings"])) if len(tmpl) else ("", 0)
         tlines = [f"- “{render.esc(t.match)}”: in {t.postings} postings from {t.agencies} "
                   f"agenc{'ies' if t.agencies != 1 else 'y'}, e.g. {render.job_url(t.example)}"
                   for t in tmpl.itertuples()]
         sections = [("The most errors this week", lines), ("Copied into many postings", tlines)]
         n = len(posts) if use_llm else 0
-        extra = (f"The screen flagged {h.loc[~h['template'], 'usajobsControlNumber'].nunique()} postings with "
-                 f"errors of their own, out of {len(wk)} opened this week.")
+        counts = [k for k, _, _ in posts]
+        extra = (f"{len(wk):,} postings opened this week. {h.loc[~h['template'], 'usajobsControlNumber'].nunique():,} "
+                 f"had at least one error of their own (not copied from a shared template). The {len(posts)} listed "
+                 f"had the most: {', '.join(map(str, counts))} errors each."
+                 + (f" The most-copied template error, “{tmpl_top}”, was in {tmpl_n:,} postings." if tmpl_n else ""))
         how = ("A code screen finds misspellings, run-together words, doubled words, missing spaces, leftover "
                "template text and garbled characters, and ranks postings by errors of their own (an error whose "
                "surrounding text is in 3 or more postings counts as a template error and is listed separately). "
@@ -128,9 +136,9 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
             if j is None:
                 dropped.append((r["usajobsControlNumber"], "quote not found in posting"))
             elif j.verdict == "position_is_schedule_pc":
-                keep.append(render.line(r, "", f"{j.what_the_job_does} “{j.quote}”"))
+                keep.append(render.line(r, "", f"{j.what_the_job_does} “{j.quote}”".strip()))
             elif j.verdict == "position_may_be_schedule_pc":
-                maybe.append(render.line(r, "", f"{j.what_the_job_does} “{j.quote}”"))
+                maybe.append(render.line(r, "", f"{j.what_the_job_does} “{j.quote}”".strip()))
             else:
                 dropped.append((r["usajobsControlNumber"], j.verdict))
         n = len(keep)
