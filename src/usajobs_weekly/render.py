@@ -40,13 +40,19 @@ def line(r, extra: str = "", note: str | None = None) -> str:
     return out + (f"  \n  {esc(note)}" if note else "")
 
 
-def body(intro: str | None, sections: list[tuple[str, list[str]]], slug: str) -> str:
-    """The email body. How the list is made lives on the topic's page (methods.py), linked in one line."""
+CLAUDE_NOTE = "Written with Claude, an AI model; every name, number and quote is checked in code against the postings."
+
+
+def body(intro: str | None, sections: list[tuple[str, list[str]]], slug: str, claude: bool = False) -> str:
+    """The email body. How the list is made lives on the topic's page (methods.py), linked in one line;
+    emails with any Claude-written or Claude-picked text say so in one more."""
     from .methods import footer
     out = [intro, ""] if intro else []
     for head, lines in sections:
         if lines:
             out += [f"## {head}", ""] + lines + [""]
+    if claude:
+        out += [f"*{CLAUDE_NOTE}*", ""]
     out += [f"*{footer(slug)}*"]
     return "\n".join(out)
 

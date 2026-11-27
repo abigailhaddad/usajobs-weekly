@@ -181,7 +181,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
                           "not_listed": undecided, "audit_misses": sel.spc_audit_misses(wk)}, default=str),
               file=sys.stderr)
     subject = f"{subj}: week of {label}" + (f" ({n})" if n else "")
-    return {"topic": tag, "subject": subject, "body": render.body(intro, sections, key), "count": n,
+    return {"topic": tag, "subject": subject, "body": render.body(intro, sections, key, claude=use_llm and key != "spc"), "count": n,
             "edition": week.isoformat()}
 
 
