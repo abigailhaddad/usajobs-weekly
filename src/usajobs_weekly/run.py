@@ -83,7 +83,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
                              + (", closed early" if r["closed_early"] and int(r["open_days"]) > 0 else ""))
                  for _, r in
                  df.sort_values(["open_days", "positionTitle"]).iterrows()]
-        sections = [("Opened this week, open under 4 days", lines)]
+        sections = [("Opened this week, open 2 days or less", lines)]
         if use_llm and n:
             df = df.sort_values(["open_days", "positionTitle"])
             _, d0 = synth.blink_facts(df, {})

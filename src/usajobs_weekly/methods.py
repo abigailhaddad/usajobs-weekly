@@ -27,8 +27,8 @@ METHODS = {
         "listed once, with the number of copies. Under each job is one duty Claude picked from the posting's "
         "Duties section, quoted word for word and checked in code against that section."),
     "short": (
-        "Postings opened this week at GS-13 and up (or the equivalent in another pay system, from the same "
-        "crosswalk), any hiring path, open for applications fewer than 4 days, "
+        "Postings opened this week at GS-14 and up (or the equivalent in another pay system, from the same "
+        "crosswalk), any hiring path, open for applications 2 days or less, "
         "counting from the open date to the posted close date or, when USAJobs shows an earlier expiration, "
         "that date (an earlier expiration is how an early closure shows up). Postings whose USAJobs expiration "
         "date is before their open date are left out: they closed early, but when is unknown."),

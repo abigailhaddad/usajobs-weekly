@@ -97,8 +97,12 @@ def closed_early(df: pd.DataFrame) -> pd.Series:
     return _day(df["positionExpireDate"]) < _day(df["positionCloseDate"])
 
 
-def short_window(df: pd.DataFrame, max_days: int = 4, min_grade: int = 13) -> pd.DataFrame:
-    """Open fewer than max_days, GS-13 and up, not cancelled. Any hiring path."""
+BLINK_MAX_DAYS = 3    # open fewer than 3 days: 2 days or less (the user's cut, 2026-11-27)
+BLINK_MIN_GRADE = 14  # GS-14 or equivalent and up
+
+
+def short_window(df: pd.DataFrame, max_days: int = BLINK_MAX_DAYS, min_grade: int = BLINK_MIN_GRADE) -> pd.DataFrame:
+    """Open fewer than max_days (2 days or less), GS-14 or equivalent and up, not cancelled. Any hiring path."""
     d = open_days(df)
     gs = at_least_gs(df, min_grade)
     out = df[d.lt(max_days) & gs & ~cancelled(df)].copy()  # unknown windows (NaN) are out
@@ -234,7 +238,7 @@ def collapse(df: pd.DataFrame) -> pd.DataFrame:
     return out.drop(columns="_k")
 
 
-def unknown_window(df: pd.DataFrame, min_grade: int = 13) -> pd.DataFrame:
-    """GS-13+ postings whose window can't be known (expire date before open date): left out of short_window."""
+def unknown_window(df: pd.DataFrame, min_grade: int = BLINK_MIN_GRADE) -> pd.DataFrame:
+    """GS-14+ postings whose window can't be known (expire date before open date): left out of short_window."""
     gs = at_least_gs(df, min_grade)
     return df[open_days(df).isna() & _day(df["positionOpenDate"]).notna() & gs]

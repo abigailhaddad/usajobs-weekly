@@ -230,7 +230,7 @@ GUIDES = {
                    "work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. "
                    "Bullets: two or three specific roles: their title, agency and place, and what the person will "
                    "actually do, quoting a duty.",
-    "short": "These are GS-13-and-up federal jobs that were open for applications less than 4 days. Say in words "
+    "short": "These are GS-14-and-up federal jobs that were open for applications 2 days or less. Say in words "
              "what kinds of jobs get windows this short and at which agencies, with one or two specific examples "
              "(title, agency, place, a quoted duty). Mention whether examples were open to the public or limited "
              "to current federal employees, without counting.",
