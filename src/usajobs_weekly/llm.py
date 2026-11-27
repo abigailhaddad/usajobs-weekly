@@ -234,8 +234,9 @@ GUIDES = {
              "what kinds of jobs get windows this short and at which agencies, with one or two specific examples "
              "(title, agency, place, a quoted duty). Mention whether examples were open to the public or limited "
              "to current federal employees, without counting.",
-    "weird": "These are federal jobs in occupational series that were posted fewer than 10 times in the year "
-             "before. Say what makes this week's set odd: what the people in these jobs actually do.",
+    "weird": "These are federal jobs in rarely posted occupations. Lead: what makes this week's set odd, in "
+             "words. Bullets: two or three of the oddest jobs, each with its title, agency, place and what the "
+             "person actually does (a short quote). No numbers.",
     "edits": "These are the federal job postings with the most copyediting errors this week, with the errors "
              "found in each. Lead: what kinds of errors they are and where they come from (text copied into many "
              "postings, or one posting's own). Bullets: one striking or funny error each, quoted, with its fix "

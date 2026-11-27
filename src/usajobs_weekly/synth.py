@@ -226,14 +226,9 @@ def blink_facts(df: pd.DataFrame, labels: dict[int, str]) -> tuple[str, str]:
 
 def weird_facts(df: pd.DataFrame) -> tuple[str, str]:
     w = _w(df)
-    counts = "\n".join([
-        f"Postings: {int(w.sum())}.",
-        f"Postings in the year before, by series: "
-        + "; ".join(f"series {s}: {int(n)}" for s, n in
-                    df.drop_duplicates("rare_series")[["rare_series", "prior_year_count"]].values) + ".",
-        f"Agencies: {agency_counts(df, top=20)}."])
-    lines = [digest_line(i + 1, r, f" | series {r['rare_series']}, posted {int(r['prior_year_count'])} times "
-                                   f"in the year before") for i, (_, r) in enumerate(df.iterrows())]
+    # No posting-frequency figures: the user doesn't want how often a series was posted in the email.
+    counts = "\n".join([f"Postings: {int(w.sum())}.", f"Agencies: {agency_counts(df, top=20)}."])
+    lines = [digest_line(i + 1, r, "") for i, (_, r) in enumerate(df.iterrows())]
     return counts, "\n".join(lines)
 
 

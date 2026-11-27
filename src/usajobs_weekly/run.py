@@ -95,8 +95,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
         lines = []
         for _, r in df.iterrows():
             note = llm.item_note(r["positionTitle"], r["hiringAgencyName"], r["text"]) if use_llm else None
-            lines.append(render.line(r, f" — series {r['rare_series']}, posted {int(r['prior_year_count'])} "
-                                        f"time{'s' if r['prior_year_count'] != 1 else ''} in the year before", note))
+            lines.append(render.line(r, "", note))   # how rare the series is stays on the methods page, not per job
         sections = [("Rare jobs posted this week", lines)]
         if use_llm and n:
             counts, digest = synth.weird_facts(df)
