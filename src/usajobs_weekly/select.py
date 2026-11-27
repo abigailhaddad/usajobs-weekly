@@ -396,3 +396,15 @@ def unknown_window(df: pd.DataFrame, min_grade: int = BLINK_MIN_GRADE) -> pd.Dat
     """GS-14+ postings whose window can't be known (expire date before open date): left out of short_window."""
     gs = at_least_gs(df, min_grade)
     return df[open_days(df).isna() & _day(df["positionOpenDate"]).notna() & gs]
+
+
+# Test postings agencies put up while setting up USA Staffing / USA Hire (checked 2026-11-27 over Sep 28 –
+# Nov 22, 2026). They are public on USAJobs but aren't jobs, so no topic lists them.
+_TEST_DUTIES = re.compile(r"Testing USA Hire batteries|This is a test announcement|Please do not apply\.?\s*$|^\s*test\.?\s*$", re.I)
+_TEST_TITLE = re.compile(r"\bBAND TESTING\b", re.I)
+
+
+def test_postings(df: pd.DataFrame) -> pd.Series:
+    from .synth import duties_section
+    duties = df["text"].map(duties_section) if "text" in df else pd.Series("", index=df.index)
+    return duties.str.contains(_TEST_DUTIES) | df["positionTitle"].astype(str).str.contains(_TEST_TITLE)

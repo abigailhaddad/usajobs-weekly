@@ -38,3 +38,13 @@ def test_titles_topic_keeps_only_checked_picks(monkeypatch):
 def test_plain_title_needs_a_real_quote(monkeypatch):
     monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.PlainTitle(plain="Boss", quote="not in the duties at all here"))
     assert llm.plain_title("X", "Leads policy and planning.") is None
+
+
+def test_test_postings_are_recognised():
+    from usajobs_weekly import select as sel
+    df = pd.DataFrame({"positionTitle": ["KB Tasker", "Nurse", "FAMS-J BAND TESTING", "Test Control Officer"],
+                       "text": [" Duties Help This is a test announcement. Please do not apply. Requirements Help x",
+                                " Duties Help Provides care. Requirements Help x",
+                                " Duties Help Air marshal duties. Requirements Help x",
+                                " Duties Help Reviews testing practices to develop procedures. Requirements Help x"]})
+    assert sel.test_postings(df).tolist() == [True, False, True, False]

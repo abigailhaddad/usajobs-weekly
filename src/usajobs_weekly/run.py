@@ -278,6 +278,9 @@ def main(argv=None) -> int:
     if a.no_live_check and a.mode != "dry-run":
         ap.error("--no-live-check is for dry runs only; drafts and sends are always checked against usajobs.gov")
     wk = data.load_week(week)
+    tests = sel.test_postings(wk)
+    print(json.dumps({"test_postings_left_out": wk.loc[tests, "usajobsControlNumber"].tolist()}), file=sys.stderr)
+    wk = wk[~tests].reset_index(drop=True)
     history = data.load_history(week)
     a.out.mkdir(parents=True, exist_ok=True)
     if not a.no_live_check:

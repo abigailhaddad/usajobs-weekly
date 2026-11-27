@@ -10,7 +10,9 @@ from pathlib import Path
 
 SITE = "https://data-stories.abigailhaddad.com"
 
-COMMON = ("Every posting is checked against its live usajobs.gov page before an email is saved or sent: "
+COMMON = ("Test postings agencies put up on USAJobs while setting up their hiring systems (\"This is a test "
+          "announcement. Please do not apply.\", \"Testing USA Hire batteries\") are left out. "
+          "Every posting is checked against its live usajobs.gov page before an email is saved or sent: "
           "cancelled or removed postings are taken out, and a renamed posting is listed under its current title. "
           "If more than 1 in 10 pages can't be checked, the email isn't sent. Cancelled postings are never "
           "included. The opening paragraph is written by Claude and checked in code before use: every name, "
