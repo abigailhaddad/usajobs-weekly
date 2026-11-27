@@ -495,6 +495,65 @@ def item_note(title: str, agency: str, text: str) -> str | None:
     return n.note.strip() if quote_in(n.quote, text) and not META.search(n.note) else None
 
 
+# ── Worst job titles ──────────────────────────────────────────────────────
+
+TITLE_KINDS = ["unexplained abbreviation", "internal code", "all caps and abbreviated", "jargon", "too vague",
+               "too long or stacked"]
+
+
+class BadTitle(BaseModel):
+    n: int                  # the title's number in the list
+    kind: Literal["unexplained abbreviation", "internal code", "all caps and abbreviated", "jargon", "too vague",
+                  "too long or stacked"]
+
+
+class BadTitles(BaseModel):
+    titles: list[BadTitle]
+
+
+BAD_TITLES_SYSTEM = """You review this week's federal job titles from USAJobs for plain language: would someone
+outside government understand what the job is from its title alone?
+
+Pick the {k} least plain titles in the numbered list. Good picks: unexplained abbreviations ("SUPV IT
+SPECIALIST (PLCYPLN)"), internal codes or brackets, all-caps abbreviated titles, jargon, titles too vague to
+say what the job is ("Interdisciplinary"), and titles stacking several jobs. Don't pick titles that are just
+long but clear, ordinary professional names (Nurse, Attorney), or standard abbreviations everyone knows (IT).
+Pick different problems, not ten of the same kind. Give each title's number and the kind of problem."""
+
+
+class PlainTitle(BaseModel):
+    plain: str
+    quote: str
+
+
+PLAIN_TITLE_SYSTEM = """Write a plain-language title (at most 8 words) for one federal job, for someone outside
+government, from what its Duties section says the person does. Not a joke, not an explanation, just a title.
+Also give the phrase from the Duties section your title rests on, copied character for character, in quote."""
+
+
+def bad_titles(titles: list[str], k: int) -> list[BadTitle]:
+    listing = "\n".join(f"{i}. {t}" for i, t in enumerate(titles))
+    r = _parse(BadTitles, BAD_TITLES_SYSTEM.format(k=k), listing, effort="medium", max_tokens=4000)
+    seen, out = set(), []
+    for b in r.titles:
+        if 0 <= b.n < len(titles) and b.n not in seen:     # a number that isn't in the list is dropped
+            seen.add(b.n)
+            out.append(b)
+    return out
+
+
+def plain_title(title: str, duties: str) -> PlainTitle | None:
+    """A plainer title backed by a quote found in the Duties section, or None."""
+    if not duties.strip():
+        return None
+    p = _parse(PlainTitle, PLAIN_TITLE_SYSTEM, f"Title: {title}\n\nDuties:\n{duties[:8000]}", effort="low",
+               max_tokens=800)
+    plain = p.plain.strip().rstrip(".")
+    if not plain or len(plain.split()) > 8 or not quote_in(p.quote, duties, min_len=15) or META.search(plain):
+        return None
+    return PlainTitle(plain=plain, quote=p.quote)
+
+
 # ── Copyediting (worst-edited postings) ───────────────────────────────────
 
 class EditError(BaseModel):

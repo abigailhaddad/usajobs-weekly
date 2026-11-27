@@ -45,6 +45,13 @@ METHODS = {
         "on the live usajobs.gov page, both checked in code. Each posting's count is every error Claude found; "
         "up to 5 are shown, wrong words, garbled text, leftover template text and grammar first, and the rest "
         "are counted. The last section lists the errors found in the most postings that week."),
+    "titles": (
+        "Code collects the week's distinct job titles (ignoring capitalization and spacing; cancelled postings "
+        "left out). Claude picks the least plain ones (unexplained abbreviations, internal codes, all-caps "
+        "abbreviations, jargon, titles too vague to say what the job is) and, for each, writes a plain title of "
+        "at most 8 words from that posting's Duties section. Code checks the title is a real posting title "
+        "and that the plain title comes with a quote found word for word in the Duties section; a pick that "
+        "fails is left out. Each title links to one posting that uses it, where the agency's contact is listed."),
     "spc": (
         "Every posting that mentions Schedule Policy/Career in any spelling (P/C, Policy/Career, "
         "policy-influencing) is checked against the wording agencies use to place a position in it (\"you will "

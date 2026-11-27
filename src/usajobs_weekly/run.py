@@ -26,6 +26,7 @@ TOPICS = {  # key: (Buttondown tag, subject prefix)
     "weird": ("Weird jobs", "Weird federal jobs"),
     "short": ("Blink-and-you-missed-it jobs", "Blink-and-you-missed-it federal jobs"),
     "edits": ("Worst-edited job postings", "Worst-edited federal job postings"),
+    "titles": ("Worst job titles", "Least plain federal job titles"),
 }
 
 
@@ -154,6 +155,30 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             rows = synth.rows(pd.DataFrame([r for _, r, _ in top]))
             intro = llm.synthesis(key, digest, counts, rows, agencies(wk),
                                   extra_quotes=tuple(e.fix for *_, errs in top for e in errs), log=log)
+    elif key == "titles":
+        from . import titles as tt
+        d = tt.distinct_titles(wk)
+        n = 0
+        if use_llm and len(d):
+            picks = llm.bad_titles(d["positionTitle"].tolist(), tt.ASK)
+            # These come from every title in the week, not a topic list, so check them on usajobs.gov here.
+            live = verify.check_all([(d.iloc[b.n]["usajobsControlNumber"], d.iloc[b.n]["positionTitle"]) for b in picks])
+            lines, dropped = [], []
+            for b in picks:
+                r = d.iloc[b.n]
+                if live[r["usajobsControlNumber"]]["state"] in ("gone", "canceled", "title_changed"):
+                    dropped.append(r["usajobsControlNumber"])
+                    continue
+                p = llm.plain_title(r["positionTitle"], synth.duties_section(r["text"]))
+                if p is None:
+                    dropped.append(r["usajobsControlNumber"])
+                    continue
+                lines.append(render.line(r, f" ({b.kind})", f"In plain words: {p.plain}"))
+                if len(lines) == tt.SHOW:
+                    break
+            log({"titles": {"distinct": len(d), "picked": len(picks), "shown": len(lines), "no_plain_title": dropped}})
+            sections = [("This week's least plain job titles", lines)]
+            n = len(lines)
     elif key == "spc":
         # Rules, no LLM: select.SPC_IS / SPC_MAYBE were written from every sentence the net matched over 8 weeks.
         cands = sel.spc_candidates(wk)
@@ -198,6 +223,8 @@ def listed_postings(keys: list[str], wk: pd.DataFrame, history: pd.DataFrame) ->
         parts.append(sel.spc_candidates(wk))
     if "edits" in keys:
         parts.append(edits.candidates(wk, edits.hits(wk)))
+    # "titles" picks from every distinct title with the LLM; its postings are checked when the email is
+    # built from the already-live-checked week (cancelled and removed postings are gone from `wk` by then).
     if not parts:
         return wk.iloc[0:0]
     return pd.concat(parts)[["usajobsControlNumber", "positionTitle"]].drop_duplicates("usajobsControlNumber")
