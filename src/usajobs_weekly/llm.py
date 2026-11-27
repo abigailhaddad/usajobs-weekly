@@ -407,10 +407,11 @@ def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_
         ok = [s.text.strip() for s, p in checked if not p]
         bad = [{"sentence": s.text, "problems": p} for s, p in checked if p]
         report.append({"topic": key, "attempt": attempt, "kept": ok, "dropped": bad})
+        if not bad:          # a draft that passes whole is used whole (it was written as one paragraph)
+            best = ok
+            break
         if best is None or len(ok) > len(best):
             best = ok
-        if not bad:
-            break
         user += ("\n\nAn earlier draft had sentences that failed these checks; write it again without them:\n"
                  + "\n".join(f"- {b['sentence']} ({'; '.join(b['problems'])})" for b in bad))
     if log:

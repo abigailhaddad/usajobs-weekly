@@ -210,3 +210,13 @@ def test_duty_with_its_bullet_marker_is_shown_without_it():
     page = "Duties Help Major duties: - Plans the R&D flight's research programs. - Other duties. Requirements Help You must"
     assert synth.duty_problem("- Plans the R&D flight's research programs.", "x " + page) is None
     assert synth.as_posted("- Plans the R&D flight's research programs.", "x " + page) == "Plans the R&D flight's research programs."
+
+
+def test_a_retry_that_passes_whole_is_used(monkeypatch):
+    drafts = iter([llm.Synthesis(sentences=[llm.Sentence(text="There are 30 jobs.", mentions=[]),
+                                            llm.Sentence(text="The Coast Guard is hiring.", mentions=[])]),
+                   llm.Synthesis(sentences=[llm.Sentence(text="The Coast Guard wants a chief information security officer.",
+                                                         mentions=[])])])
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: next(drafts))
+    assert llm.synthesis("senior-tech", "d", COUNTS, ROWS, WEEK_AGENCIES) == \
+        "The Coast Guard wants a chief information security officer."
