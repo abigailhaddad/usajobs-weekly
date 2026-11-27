@@ -53,9 +53,14 @@ def duties(text, n: int = 600) -> str:
     return d if len(d) <= n else d[:n].rsplit(" ", 1)[0] + " …"
 
 
+def _clean(quote: str) -> str:
+    """The quote without surrounding quotation marks or a leading bullet marker ("- Supervises …")."""
+    return re.sub(r"^[\-•*·]\s+", "", re.sub(r"\s+", " ", quote.strip().strip("“”\"").strip()))
+
+
 def as_posted(quote: str, text) -> str:
     """The quote as the posting writes it (its own capitals and punctuation), when found directly."""
-    q = re.sub(r"\s+", " ", quote.strip().strip("“”\""))
+    q = _clean(quote)
     flat = re.sub(r"\s+", " ", duties_section(text))
     i = flat.lower().find(q.lower())
     return flat[i:i + len(q)] if i >= 0 else q
@@ -66,19 +71,20 @@ def duty_problem(quote: str, text) -> str | None:
     30 characters or more), inside the Duties section, and a whole sentence or bullet: starting with a capital
     letter after a space, and ending with punctuation or just before the next capitalized bullet."""
     from .llm import norm, quote_in
+    quote = _clean(quote)
     if not quote_in(quote, str(text or ""), min_len=30):
         return "not word for word in the posting"
     sec = duties_section(text)
     if not quote_in(quote, sec, min_len=30):
         return "not in the Duties section"
-    q = re.sub(r"\s+", " ", quote.strip().strip("“”\""))
+    q = quote
     flat = re.sub(r"\s+", " ", sec)
     i = flat.lower().find(q.lower())
     if i < 0:  # found only after normalizing curly quotes; check the boundaries on the normalized text
         flat, q = norm(flat), norm(q)
         i = flat.find(q)
     after = flat[i + len(q):]
-    first = quote.strip().strip("“”\"")[:1]
+    first = quote[:1]
     if not (first.isupper() or first.isdigit()) or (i > 0 and not flat[i - 1].isspace()):
         return "starts mid-sentence"
     if not (q[-1] in ".;:!?)" or after == "" or re.match(r" [A-Z•\-]", after, re.I if q.islower() else 0)):

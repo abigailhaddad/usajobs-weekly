@@ -204,3 +204,9 @@ def test_checks_found_too_strict_in_the_first_dry_run():
     assert check("The Department of Homeland Security's posting is cybersecurity work.") == []   # possessive
     # a label named in a clause with no number makes no count claim
     assert check("There is 1 cybersecurity job, plus some systems administration.") == []
+
+
+def test_duty_with_its_bullet_marker_is_shown_without_it():
+    page = "Duties Help Major duties: - Plans the R&D flight's research programs. - Other duties. Requirements Help You must"
+    assert synth.duty_problem("- Plans the R&D flight's research programs.", "x " + page) is None
+    assert synth.as_posted("- Plans the R&D flight's research programs.", "x " + page) == "Plans the R&D flight's research programs."
