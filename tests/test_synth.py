@@ -238,3 +238,9 @@ def test_number_heavy_draft_is_rewritten_then_dropped(monkeypatch):
 def test_grade_and_aircraft_designations_are_not_counted_as_numbers():
     from usajobs_weekly import llm
     assert llm.NUMBER_TOKENS.findall("a GS-14 role on the F-35 program, one of 12") == ["12"]
+
+
+def test_gendered_pronoun_outside_quotes_is_rejected():
+    from usajobs_weekly import llm
+    assert llm.GENDERED.search("a mechanic leader is told he performs duties")
+    assert not llm.GENDERED.search("the person in the job performs other duties; the shelter")

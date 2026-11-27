@@ -48,7 +48,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
     from . import llm  # imported only when building, so --help works without the SDK configured
     label = render.week_label(week)
     tag, subj = TOPICS[key]
-    sections, intro, n, how = [], None, 0, ""
+    sections, intro, n = [], None, 0
 
     if key == "senior-tech":
         df = sel.collapse(sel.senior_tech(wk))
@@ -74,9 +74,6 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             labels = llm.classify(d0, synth.SENIOR_TECH_KINDS, "the main kind of tech work")
             counts, digest = synth.senior_tech_facts(df, labels, duty)
             intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
-        how = ("GS-14 and up (top of the advertised grade range) or a senior pay plan (ES, SL, ST, IE, EX), in "
-               "series 2210, 1550, 0854, 1560 or 1515, opened this week. Under each job, one duty Claude picked from "
-               "the posting's Duties section, quoted word for word (checked in code against the posting).")
     elif key == "short":
         df = sel.collapse(sel.short_window(wk))
         n = int(df["copies"].sum())
@@ -92,10 +89,6 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
         unknown = sel.unknown_window(wk)
         print(json.dumps({"short_unknown_window_left_out": unknown["usajobsControlNumber"].tolist()}), file=sys.stderr)
-        how = ("GS-13 and up, opened this week, open fewer than 4 days counting from the open date to the "
-               "posted close date or, when USAJobs shows an earlier expiration, that date. Cancelled postings "
-               "are left out, and so are postings whose USAJobs expiration date is before their open date"
-               + (f" ({len(unknown)} this week)" if len(unknown) else "") + ": they closed early, but when is unknown.")
     elif key == "weird":
         df = sel.collapse(sel.weird_jobs(wk, sel.rare_series_counts(history))).sort_values("prior_year_count")
         n = int(df["copies"].sum())
@@ -108,7 +101,6 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
         if use_llm and n:
             counts, digest = synth.weird_facts(df)
             intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
-        how = "Postings in an occupational series that was posted fewer than 10 times in the 365 days before this week."
     elif key == "edits":
 
         h = edits.hits(wk)
@@ -155,14 +147,6 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             rows = synth.rows(pd.DataFrame([r for _, r, _ in top]))
             intro = llm.synthesis(key, digest, counts, rows, agencies(wk),
                                   extra_quotes=tuple(e.fix for *_, errs in top for e in errs), log=log)
-        how = ("A code screen finds misspellings, run-together words, doubled words, missing spaces, leftover "
-               "template text, broken punctuation and garbled characters, and ranks postings by how many it finds, "
-               "counting errors copied from shared templates too, since they are errors in each posting. "
-               "Claude copyedits the top 10 for clear errors only, leaving out judgment calls; every error shown is "
-               "quoted word for word from the posting and found on the live usajobs.gov page, both checked in code. "
-               "Each posting's count is every error Claude found; up to 8 are shown, wrong words, garbled text, "
-               "leftover template text and grammar before misspellings, punctuation and spacing, and the rest are "
-               "counted by kind.")
     elif key == "spc":
         # Rules, no LLM: select.SPC_IS / SPC_MAYBE were written from every sentence the net matched over 8 weeks.
         cands = sel.spc_candidates(wk)
@@ -193,17 +177,11 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
                  + (f"; {len(maybe)} more say it may be" if maybe else "")
                  + (f"; {len(removed)} said so when posted and has since been edited to drop it" if removed else "")
                  + ".")
-        how = ("Every posting that mentions Schedule Policy/Career in any spelling (P/C, Policy/Career, "
-               "policy-influencing) is checked against the wording agencies use to place a position in it "
-               "(\"you will be serving in a position in Schedule Policy/Career\", \"this is a Schedule Policy/Career "
-               "position\", the title) or to say it may be. Lines about who may apply, explanations of the schedule, "
-               "Schedule C notices and SES boilerplate are left out. The sentence shown is quoted from the posting and "
-               "checked against the live usajobs.gov page when this email is built.")
         print(json.dumps({"spc_candidates": len(cands), "is": len(keep), "maybe": len(maybe), "removed": len(removed),
                           "not_listed": undecided, "audit_misses": sel.spc_audit_misses(wk)}, default=str),
               file=sys.stderr)
     subject = f"{subj}: week of {label}" + (f" ({n})" if n else "")
-    return {"topic": tag, "subject": subject, "body": render.body(intro, sections, how), "count": n,
+    return {"topic": tag, "subject": subject, "body": render.body(intro, sections, key), "count": n,
             "edition": week.isoformat()}
 
 

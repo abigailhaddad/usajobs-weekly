@@ -1,0 +1,78 @@
+"""How each topic's list is made. Shown on the topic's page on data-stories.abigailhaddad.com (from the
+methods/<slug>.md files `python -m usajobs_weekly.methods` writes), not in every email: each email ends with
+one line linking there. Keep these in step with select.py, edits.py and run.py; tests/test_methods.py checks
+the committed files match this module.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+SITE = "https://data-stories.abigailhaddad.com"
+
+COMMON = ("Every posting is checked against its live usajobs.gov page before an email is saved or sent: "
+          "cancelled or removed postings are taken out, and a renamed posting is listed under its current title. "
+          "If more than 1 in 10 pages can't be checked, the email isn't sent. Cancelled postings are never "
+          "included. The opening paragraph is written by Claude and checked in code before use: every name, "
+          "place and quote must appear in the postings, any number must be one the code computed, and a "
+          "sentence that fails is dropped. Data: the USAJobs Historical API and announcement pages, mirrored at "
+          "huggingface.co/datasets/abigailhaddad/usajobs-scraping. Code: github.com/abigailhaddad/usajobs-weekly.")
+
+METHODS = {
+    "senior-tech": (
+        "Postings opened this week at GS-14 and up (top of the advertised grade range) or on a senior pay plan "
+        "(ES, SL, ST, IE, EX), in series 2210 (IT), 1550 (computer science), 0854 (computer engineering), 1560 "
+        "(data science) or 1515 (operations research). Identical postings (same title, agency and grade) are "
+        "listed once, with the number of copies. Under each job is one duty Claude picked from the posting's "
+        "Duties section, quoted word for word and checked in code against that section."),
+    "short": (
+        "Postings opened this week at GS-13 and up, any hiring path, open for applications fewer than 4 days, "
+        "counting from the open date to the posted close date or, when USAJobs shows an earlier expiration, "
+        "that date (an earlier expiration is how an early closure shows up). Postings whose USAJobs expiration "
+        "date is before their open date are left out: they closed early, but when is unknown."),
+    "weird": (
+        "Postings opened this week in an occupational series that was posted fewer than 10 times in the 365 "
+        "days before the week. The line under each job is written by Claude from the posting's duties and "
+        "must come with a supporting quote found in the posting."),
+    "edits": (
+        "A code screen finds misspellings, run-together words, doubled words, missing spaces, leftover template "
+        "text, broken punctuation and garbled characters, and ranks the week's postings by how many it finds, "
+        "counting errors copied from shared templates too, since they are errors in each posting. Claude "
+        "copyedits the top 10 for clear errors only, leaving out judgment calls such as comma splices, style "
+        "choices and variant spellings. Every error shown is quoted word for word from the posting and found "
+        "on the live usajobs.gov page, both checked in code. Each posting's count is every error Claude found; "
+        "up to 8 are shown, wrong words, garbled text, leftover template text and grammar first, and the rest "
+        "are counted by kind. The last section lists the errors found in the most postings that week."),
+    "spc": (
+        "Every posting that mentions Schedule Policy/Career in any spelling (P/C, Policy/Career, "
+        "policy-influencing) is checked against the wording agencies use to place a position in it (\"you will "
+        "be serving in a position in Schedule Policy/Career\", \"this is a Schedule Policy/Career position\", "
+        "the job title) or to say it may be. These rules were written from every distinct sentence the search "
+        "matched over 8 weeks (Sep 28 – Nov 22, 2026). Lines about who may apply, explanations of the schedule, "
+        "Schedule C notices and SES boilerplate are left out. No LLM is used. The sentence shown is quoted from "
+        "the posting and checked against the live usajobs.gov page when the email is built; a posting whose "
+        "sentence has since been removed is listed separately."),
+}
+
+
+def footer(slug: str) -> str:
+    return f"How this list is made, and past editions: {SITE}/{slug}/#how"
+
+
+def text(slug: str) -> str:
+    return METHODS[slug] + "\n\n" + COMMON + "\n"
+
+
+def write(root: Path) -> list[Path]:
+    out = []
+    for slug in METHODS:
+        p = root / "methods" / f"{slug}.md"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text(slug), encoding="utf-8")
+        out.append(p)
+    return out
+
+
+if __name__ == "__main__":
+    for p in write(Path(sys.argv[1] if len(sys.argv) > 1 else ".")):
+        print(p)

@@ -40,17 +40,14 @@ def line(r, extra: str = "", note: str | None = None) -> str:
     return out + (f"  \n  {esc(note)}" if note else "")
 
 
-FOOT = ("Each posting is linked on USAJobs; agencies can close a posting early or cancel it, so check the "
-        "posting before relying on anything here. Data: the USAJobs Historical API and announcement pages, "
-        "mirrored at huggingface.co/datasets/abigailhaddad/usajobs-scraping.")
-
-
-def body(intro: str | None, sections: list[tuple[str, list[str]]], how: str) -> str:
+def body(intro: str | None, sections: list[tuple[str, list[str]]], slug: str) -> str:
+    """The email body. How the list is made lives on the topic's page (methods.py), linked in one line."""
+    from .methods import footer
     out = [intro, ""] if intro else []
     for head, lines in sections:
         if lines:
             out += [f"## {head}", ""] + lines + [""]
-    out += [f"*How this list is made:* {how}", "", FOOT]
+    out += [f"*{footer(slug)}*"]
     return "\n".join(out)
 
 

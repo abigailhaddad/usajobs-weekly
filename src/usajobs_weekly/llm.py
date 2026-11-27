@@ -217,6 +217,7 @@ Write 2 to 4 short, plain sentences, one per item in `sentences`.
 - Use double quotes only for a phrase copied from a posting's duties or text (or, for errors, the error
   itself), character for character. Don't quote titles, agencies or places.
 - Don't walk through the postings one by one. Group them, and pick out one or two specific examples.
+- Never use he, she, his or her for the person in a job; write "the person", "the job" or rephrase.
 - No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
   "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
   the list or the data. Plain, specific, a little dry is fine."""
@@ -241,6 +242,8 @@ GUIDES = {
 MAX_NUMBERS = 1
 # Digits only: the sentence checks already reject spelled-out numbers that aren't in the counts.
 NUMBER_TOKENS = re.compile(r"(?<![\w.\-])\d[\d,]*(?:\.\d+)?(?![\w])")  # not "GS-14" or "F-35"
+
+GENDERED = re.compile(r"\b(?:he|she|him|her|his|hers|himself|herself)\b", re.I)
 
 HYPE = re.compile(r"\b(?:striking(?:ly)?|notabl[ey]|remarkabl[ey]|interesting(?:ly)?|fascinating|surprising(?:ly)?|"
                   r"impressive|intriguing|stunning|incredibl[ey]|amazing|dramatic(?:ally)?|exciting|standout|"
@@ -320,6 +323,8 @@ def check_sentence(s: Sentence, rows: list[dict], counts: str, agencies_in_week:
     bare = QUOTED.sub(" ", t)
     if HYPE.search(bare):
         problems.append(f"banned word: {HYPE.search(bare).group(0)}")
+    if GENDERED.search(bare):   # outside quotes: nothing tells us who will hold the job
+        problems.append(f"gendered pronoun for an applicant or employee: {GENDERED.search(bare).group(0)}")
     covered = []
     for m in s.mentions:
         if not 1 <= m.posting <= len(rows):
