@@ -44,6 +44,9 @@ def agencies(wk: pd.DataFrame) -> set[str]:
     return {a for a in names if len(a) >= 6}
 
 
+DUTY_MAX = 15   # senior tech: duty quotes for at most this many jobs per email
+
+
 def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> dict | None:
     from . import llm  # imported only when building, so --help works without the SDK configured
     label = render.week_label(week)
@@ -55,17 +58,20 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
         n = int(df["copies"].sum())
         duty = {}  # control number -> one duty quoted from that posting's Duties section, checked in code
         if use_llm and n:
-            secs = [synth.duties_section(t) for t in df["text"]]
-            picks = llm.pick_duties(list(zip(df["positionTitle"].astype(str), secs)))
+            # A duty quote only for the first DUTY_MAX jobs in email order, so a big week stays readable.
+            order = [cn for _, g in render.by_agency(df) for cn in g["usajobsControlNumber"]][:DUTY_MAX]
+            df_quotes = df[df["usajobsControlNumber"].isin(order)]
+            secs = [synth.duties_section(t) for t in df_quotes["text"]]
+            picks = llm.pick_duties(list(zip(df_quotes["positionTitle"].astype(str), secs)))
             missing = []
-            for i, (cn, t) in enumerate(zip(df["usajobsControlNumber"], df["text"])):
+            for i, (cn, t) in enumerate(zip(df_quotes["usajobsControlNumber"], df_quotes["text"])):
                 why = ("no Duties section" if not secs[i] else "no pick" if i not in picks
                        else synth.duty_problem(picks[i], t))
                 if why:
                     missing.append({"posting": cn, "reason": why, "pick": picks.get(i)})
                 else:
                     duty[cn] = synth.as_posted(picks[i], t)
-            log({"duty_quotes": {"shown": len(duty), "jobs": len(df), "missing": missing}})
+            log({"duty_quotes": {"shown": len(duty), "jobs": len(df), "asked": len(df_quotes), "missing": missing}})
         sections = [(a, [render.line(r, "", f"“{duty[r['usajobsControlNumber']]}”"
                                       if r["usajobsControlNumber"] in duty else None) for _, r in g.iterrows()])
                     for a, g in render.by_agency(df)]

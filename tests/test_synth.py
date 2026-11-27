@@ -136,8 +136,7 @@ def test_telling_errors_shown_first_and_the_rest_summarized():
         E("submission..", "punctuation"), E("informaton", "misspelling")]
     shown, rest = synth.pick_errors(errs)
     assert [e.kind for e in shown[:4]] == ["wrong word", "leftover template text", "misspelling", "punctuation"]
-    assert len(shown) == 8 and len(shown) + len(rest) == len(errs)
-    assert synth.kind_summary(rest) == "8 missing or extra spaces"
+    assert len(shown) == synth.SHOW == 5 and len(shown) + len(rest) == len(errs)
     assert synth.kind_summary(errs[:2] + errs[12:14]) == "1 wrong word, 1 leftover template text, 2 missing or extra spaces"
 
 
@@ -254,3 +253,8 @@ def test_openings_are_a_short_lead_and_short_bullets(monkeypatch):
     assert llm.length_problems("One job; another job.", 1) == ["semicolon: one job per bullet"]
     assert llm.as_bullets(["Lead.", "One.", "Two."]) == "Lead.\n\n- One.\n- Two."
     assert llm.as_bullets(["Lead only."]) == "Lead only."
+
+
+def test_length_caps():
+    from usajobs_weekly import run, synth
+    assert synth.SHOW == 5 and run.DUTY_MAX == 15

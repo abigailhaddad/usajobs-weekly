@@ -241,7 +241,7 @@ KIND_PLURAL = {"wrong word": "wrong words", "missing or garbled text": "missing 
                "leftover template text": "leftover template text", "grammar": "grammar",
                "misspelling": "misspellings", "punctuation": "punctuation",
                "missing or extra space": "missing or extra spaces"}
-SHOW = 8
+SHOW = 5   # errors shown per posting; the rest are '…and N more' (length, 2026-11-27)
 
 
 def pick_errors(errs: list, n: int = SHOW) -> tuple[list, list]:

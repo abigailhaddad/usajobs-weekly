@@ -24,8 +24,8 @@ METHODS = {
         "or band in another pay system (DoD demonstration projects, NNSA, FAA and others, from a crosswalk "
         "that cites a source for each), or a senior pay plan (ES, SL, ST, IE, EX), in series 2210 (IT), 1550 (computer science), 0854 (computer engineering), 1560 "
         "(data science) or 1515 (operations research). Identical postings (same title, agency and grade) are "
-        "listed once, with the number of copies. Under each job is one duty Claude picked from the posting's "
-        "Duties section, quoted word for word and checked in code against that section."),
+        "listed once, with the number of copies. Under each of the first 15 jobs is one duty Claude picked from "
+        "the posting's Duties section, quoted word for word and checked in code against that section."),
     "short": (
         "Postings opened this week at GS-14 and up (or the equivalent in another pay system, from the same "
         "crosswalk), any hiring path, open for applications 2 days or less, "
@@ -43,7 +43,7 @@ METHODS = {
         "copyedits the top 10 for clear errors only, leaving out judgment calls such as comma splices, style "
         "choices and variant spellings. Every error shown is quoted word for word from the posting and found "
         "on the live usajobs.gov page, both checked in code. Each posting's count is every error Claude found; "
-        "up to 8 are shown, wrong words, garbled text, leftover template text and grammar first, and the rest "
+        "up to 5 are shown, wrong words, garbled text, leftover template text and grammar first, and the rest "
         "are counted. The last section lists the errors found in the most postings that week."),
     "spc": (
         "Every posting that mentions Schedule Policy/Career in any spelling (P/C, Policy/Career, "
