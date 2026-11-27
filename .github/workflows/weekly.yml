@@ -1,4 +1,4 @@
-# Builds the four USAJobs topic emails for one week. Manual only for now: no schedule until the drafts are approved.
+# Builds the five USAJobs topic emails for one week. Manual only for now: no schedule until the drafts are approved.
 #
 # Secrets: ANTHROPIC_API_KEY (the LLM steps; without it, add --no-llm), BUTTONDOWN_API_KEY (only for mode draft/send).
 # Mode dry-run (default) writes the emails to out/ and uploads them as a run artifact; nothing goes to Buttondown.
@@ -12,7 +12,7 @@ on:
         required: false
       topics:
         description: "Comma-separated topics"
-        default: "senior-tech,spc,weird,short"
+        default: "senior-tech,spc,weird,short,edits"
       mode:
         description: "dry-run writes files only; draft saves Buttondown drafts; send emails subscribers"
         type: choice

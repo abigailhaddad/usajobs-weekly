@@ -1,6 +1,6 @@
 """Build (and optionally send) the week's USAJobs topics.
 
-    usajobs-weekly --week 2026-11-16 --topics senior-tech,spc,weird,short --mode dry-run --out out/
+    usajobs-weekly --week 2026-11-16 --topics senior-tech,spc,weird,short,edits --mode dry-run --out out/
 
 --mode dry-run writes the emails to --out and sends nothing; draft saves checked Buttondown drafts;
 send sends. The LLM steps need ANTHROPIC_API_KEY (or an `ant auth login` profile); --no-llm skips them
