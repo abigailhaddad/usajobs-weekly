@@ -1,5 +1,5 @@
-"""Worst-edited postings: a code screen that ranks postings by their own copyediting errors, and the
-template errors shared by many postings, reported separately.
+"""Worst-edited postings: a code screen that ranks postings by their copyediting errors, and the errors
+shared by the most postings this week.
 
 The screen only ranks. The errors an email shows come from llm.copyedit, each quoted word for word
 from the posting and checked here (llm.quote_in) before use.
@@ -15,9 +15,11 @@ Neither requires the word to be rare: a misspelling copied into 250 postings is 
 - placeholder: "[insert date]", "[Title]", "XXX", "TBD" (left-in template text)
 - garbled: the Unicode replacement character, or HTML entities shown as text ("&amp;")
 
-A hit whose surrounding text appears in more than TEMPLATE_MIN postings this week is a template error
-(e.g. "probationary period period" in 264 postings over 8 weeks); it doesn't count toward a posting's
-own score, and the biggest template errors get their own section.
+Errors copied from shared templates ("probationary period period" was in 264 postings over 8 weeks) count
+toward each posting's total like any other: they are errors in that posting. Counting only "own" errors
+would need to know every template, and a template can be in just one posting in a given week. The
+`template` column (same surrounding text in TEMPLATE_MIN+ postings this week) only picks the errors for the
+"same error in many postings this week" section, which is a statement about this week alone.
 """
 from __future__ import annotations
 
@@ -188,16 +190,16 @@ def hits(wk: pd.DataFrame) -> pd.DataFrame:
 
 
 def candidates(wk: pd.DataFrame, h: pd.DataFrame, n: int = 10) -> pd.DataFrame:
-    """The n postings with the most distinct non-template errors (ties: longer lists of kinds first)."""
-    own = h[~h["template"]].drop_duplicates(["usajobsControlNumber", "match"])
-    score = own.groupby("usajobsControlNumber").agg(own_errors=("match", "size"), kinds=("kind", "nunique"))
-    top = score.sort_values(["own_errors", "kinds"], ascending=False).head(n)
+    """The n postings with the most distinct errors found by the screen (ties: more kinds first)."""
+    found = h.drop_duplicates(["usajobsControlNumber", "match"])
+    score = found.groupby("usajobsControlNumber").agg(errors=("match", "size"), kinds=("kind", "nunique"))
+    top = score.sort_values(["errors", "kinds"], ascending=False).head(n)
     return wk.merge(top, left_on="usajobsControlNumber", right_index=True).sort_values(
-        ["own_errors", "kinds"], ascending=False)
+        ["errors", "kinds"], ascending=False)
 
 
 def template_errors(wk: pd.DataFrame, h: pd.DataFrame, n: int = 3) -> pd.DataFrame:
-    """The n template errors in the most postings this week, with how many agencies they span."""
+    """The n errors in the most postings this week, with how many agencies they span."""
     t = h[h["template"]].merge(wk[["usajobsControlNumber", "hiringAgencyName"]], on="usajobsControlNumber")
     if t.empty:
         return pd.DataFrame(columns=["match", "kind", "postings", "agencies", "example"])
@@ -229,12 +231,3 @@ def fetch_page(cn: str) -> str | None:
     except Exception:
         return None
 
-
-def normalized_texts(wk: pd.DataFrame) -> list[str]:
-    return [re.sub(r"\s+", " ", t).lower() for t in wk["text"].fillna("").astype(str)]
-
-
-def postings_containing(texts: list[str], quote: str) -> int:
-    """How many of the week's postings contain this quote (whitespace and case ignored)."""
-    q = re.sub(r"\s+", " ", quote).strip().lower()
-    return sum(q in t for t in texts) if q else 0

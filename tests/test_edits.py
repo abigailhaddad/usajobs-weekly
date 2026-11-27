@@ -53,7 +53,7 @@ def test_template_errors_are_separate():
     assert not h.loc[h["usajobsControlNumber"] == "own", "template"].any()
     wk = week({"t1": shared, "t2": shared, "t3": shared, "own": "Submit the the resume."})
     c = edits.candidates(wk, h)
-    assert c["usajobsControlNumber"].tolist() == ["own"]  # template-only postings don't rank
+    assert set(c["usajobsControlNumber"]) == {"t1", "t2", "t3", "own"}  # copied errors count like any other
     assert edits.template_errors(wk, h).iloc[0]["postings"] == 3
 
 
@@ -122,8 +122,3 @@ def test_spc_note_about_the_passage_is_blanked(monkeypatch):
     out = llm.classify_spc("Job", "Agency", text, text)
     assert out is not None and out.what_the_job_does == ""
 
-
-def test_postings_containing_counts_template_quotes():
-    texts = edits.normalized_texts(pd.DataFrame({"text": ["a  Religions;\nspiritual b", "religions; spiritual", "x", None]}))
-    assert edits.postings_containing(texts, "religions; spiritual") == 2
-    assert edits.postings_containing(texts, "") == 0

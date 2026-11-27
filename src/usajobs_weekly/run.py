@@ -80,7 +80,6 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
         h = edits.hits(wk)
         cands = edits.candidates(wk, h)
         posts = []
-        week_norm = edits.normalized_texts(wk) if use_llm else []
         for _, r in cands.iterrows():
             if use_llm:
                 page = edits.fetch_page(r["usajobsControlNumber"])
@@ -92,13 +91,10 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
                 if len(live) < len(errs):
                     print(f"edits: {r['usajobsControlNumber']} dropped {len(errs) - len(live)} not on the live page: "
                           + "; ".join(e.quote for e in errs if e not in live), file=sys.stderr)
-                # An error whose quote is in 3+ of this week's postings is a template error, not this posting's own.
-                errs = [e for e in live if edits.postings_containing(week_norm, e.quote) < edits.TEMPLATE_MIN]
-                if len(errs) < len(live):
-                    print(f"edits: {r['usajobsControlNumber']} {len(live) - len(errs)} template errors moved out", file=sys.stderr)
+                errs = live  # an error copied from a template is still an error in this posting
                 shown = [f"“{e.quote.strip()}” → {e.fix.strip()}" for e in errs]
             else:  # screen only: a preview for checking, never sent (count stays 0)
-                own = h[(h["usajobsControlNumber"] == r["usajobsControlNumber"]) & ~h["template"]]
+                own = h[h["usajobsControlNumber"] == r["usajobsControlNumber"]]
                 errs = own.drop_duplicates("match")["match"].tolist()
                 shown = [f"“{m}” ({k})" for m, k in own.drop_duplicates("match")[["match", "kind"]].values]
             posts.append((len(errs), r, shown))
@@ -112,16 +108,16 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
         tlines = [f"- “{render.esc(t.match)}”: in {t.postings} postings from {t.agencies} "
                   f"agenc{'ies' if t.agencies != 1 else 'y'}, e.g. {render.job_url(t.example)}"
                   for t in tmpl.itertuples()]
-        sections = [("The most errors this week", lines), ("Copied into many postings", tlines)]
+        sections = [("The most errors this week", lines), ("The same error in many postings this week", tlines)]
         n = len(posts) if use_llm else 0
         counts = [k for k, _, _ in posts]
-        extra = (f"{len(wk):,} postings opened this week. {h.loc[~h['template'], 'usajobsControlNumber'].nunique():,} "
-                 f"had at least one error of their own (not copied from a shared template). The {len(posts)} listed "
+        extra = (f"{len(wk):,} postings opened this week. {h['usajobsControlNumber'].nunique():,} "
+                 f"had at least one error the screen found. The {len(posts)} listed "
                  f"had the most: {', '.join(map(str, counts))} errors each."
-                 + (f" The most-copied template error, “{tmpl_top}”, was in {tmpl_n:,} postings." if tmpl_n else ""))
+                 + (f" The most widespread error, “{tmpl_top}”, was in {tmpl_n:,} postings this week." if tmpl_n else ""))
         how = ("A code screen finds misspellings, run-together words, doubled words, missing spaces, leftover "
-               "template text and garbled characters, and ranks postings by errors of their own (an error whose "
-               "surrounding text is in 3 or more postings counts as a template error and is listed separately). "
+               "template text, broken punctuation and garbled characters, and ranks postings by how many it finds, "
+               "counting errors copied from shared templates too, since they are errors in each posting. "
                "Claude copyedits the top 10 for clear errors only, leaving out judgment calls; every error shown is "
                "quoted word for word from the posting and found on the live usajobs.gov page, both checked in code.")
     elif key == "spc":
