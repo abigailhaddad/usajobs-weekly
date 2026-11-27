@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -136,6 +137,8 @@ def main(argv=None) -> int:
     week = dt.date.fromisoformat(a.week) if a.week else last_full_week(dt.date.today())
     if week.weekday() != 0:
         ap.error("--week must be a Monday")
+    if not a.no_llm and not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        ap.error("ANTHROPIC_API_KEY is empty; set it, or pass --no-llm")
     keys = [k.strip() for k in a.topics.split(",") if k.strip()]
     for k in keys:
         if k not in TOPICS:
