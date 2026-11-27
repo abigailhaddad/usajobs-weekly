@@ -7,12 +7,44 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 import pandas as pd
+import yaml
 
 TECH_SERIES = {"2210", "1550", "0854", "1560", "1515"}
-GS_LIKE = {"GS", "GG", "GL", "GM"}
-SENIOR_PLANS = {"ES", "SL", "ST", "IE", "EX"}
+_PAY = yaml.safe_load((Path(__file__).with_name("pay_equivalents.yaml")).read_text())
+GS_LIKE = set(_PAY["identity"]["plans"])
+SENIOR_PLANS = set(_PAY["senior"]["plans"])
+SENIOR = 16   # "above GS-15"
+
+
+def _grade_key(g) -> str:
+    s = str(g or "").strip().upper()
+    return str(int(s)) if s.isdigit() else s
+
+
+def gs_equivalent(plan, max_grade) -> int | None:
+    """Highest GS grade this posting's top grade is equivalent to (16 = above GS-15), or None if unknown."""
+    plan = str(plan or "").strip().upper()
+    if plan in GS_LIKE:
+        return grade(max_grade)
+    if plan in SENIOR_PLANS:
+        return SENIOR
+    table = (_PAY.get("plans") or {}).get(plan) or {}
+    v = {_grade_key(k): v for k, v in table.items() if k != "source"}.get(_grade_key(max_grade))
+    return SENIOR if v == "senior" else (int(v) if v is not None else None)
+
+
+def at_least_gs(df: pd.DataFrame, gs: int) -> pd.Series:
+    return pd.Series([(gs_equivalent(p, g) or 0) >= gs for p, g in zip(df["payScale"], df["maximumGrade"])],
+                     index=df.index)
+
+
+def unknown_pay(df: pd.DataFrame) -> list[str]:
+    """Plan/grade pairs seen with no GS equivalent on file (logged, so gaps in the crosswalk are visible)."""
+    return sorted({f"{p}-{_grade_key(g)}" for p, g in zip(df["payScale"], df["maximumGrade"])
+                   if gs_equivalent(p, g) is None})
 
 
 def series(v) -> list[str]:
@@ -44,10 +76,10 @@ def cancelled(df: pd.DataFrame) -> pd.Series:
 
 
 def senior_tech(df: pd.DataFrame) -> pd.DataFrame:
-    """GS-14 and up (top of the advertised range) or a senior pay plan, in a tech series. Not cancelled."""
+    """GS-15 or equivalent and up (top of the advertised range; other pay plans by pay_equivalents.yaml),
+    in a tech series. Not cancelled."""
     tech = df["jobCategories"].map(lambda v: bool(TECH_SERIES & set(series(v))))
-    gs_senior = df["payScale"].isin(GS_LIKE) & df["maximumGrade"].map(grade).fillna(0).ge(14)
-    return df[tech & (gs_senior | df["payScale"].isin(SENIOR_PLANS)) & ~cancelled(df)]
+    return df[tech & at_least_gs(df, 15) & ~cancelled(df)]
 
 
 def open_days(df: pd.DataFrame) -> pd.Series:
@@ -68,7 +100,7 @@ def closed_early(df: pd.DataFrame) -> pd.Series:
 def short_window(df: pd.DataFrame, max_days: int = 4, min_grade: int = 13) -> pd.DataFrame:
     """Open fewer than max_days, GS-13 and up, not cancelled. Any hiring path."""
     d = open_days(df)
-    gs = df["payScale"].isin(GS_LIKE) & df["maximumGrade"].map(grade).fillna(0).ge(min_grade)
+    gs = at_least_gs(df, min_grade)
     out = df[d.lt(max_days) & gs & ~cancelled(df)].copy()  # unknown windows (NaN) are out
     out["open_days"] = d[out.index].astype(int)
     out["closed_early"] = closed_early(out)
@@ -204,5 +236,5 @@ def collapse(df: pd.DataFrame) -> pd.DataFrame:
 
 def unknown_window(df: pd.DataFrame, min_grade: int = 13) -> pd.DataFrame:
     """GS-13+ postings whose window can't be known (expire date before open date): left out of short_window."""
-    gs = df["payScale"].isin(GS_LIKE) & df["maximumGrade"].map(grade).fillna(0).ge(min_grade)
+    gs = at_least_gs(df, min_grade)
     return df[open_days(df).isna() & _day(df["positionOpenDate"]).notna() & gs]

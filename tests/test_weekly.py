@@ -24,12 +24,13 @@ def frame(*rows):
 # ── senior tech ────────────────────────────────────────────────────────────
 
 def test_senior_tech_edges():
-    df = frame(post(1, series=("2210",), lo="13", hi="14"),          # range reaching 14 counts
-               post(2, series=("2210",), lo="12", hi="13"),          # tops out at 13
+    df = frame(post(1, series=("2210",), lo="14", hi="15"),          # range reaching 15 counts
+               post(2, series=("2210",), lo="13", hi="14"),          # tops out at 14: out (GS-15 and up)
                post(3, series=("0343",), lo="15", hi="15"),          # not a tech series
                post(4, series=("0343", "1560"), plan="ES", lo="00", hi="00"),  # any tech series, senior plan
-               post(5, series=("1550",), plan="NH", lo="04", hi="04"))         # other pay plans not counted
+               post(5, series=("1550",), plan="QQ", lo="04", hi="04"))         # plan not in the crosswalk: out
     assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["1", "4"]
+    assert sel.unknown_pay(df) == ["QQ-4"]
 
 
 # ── short window ───────────────────────────────────────────────────────────

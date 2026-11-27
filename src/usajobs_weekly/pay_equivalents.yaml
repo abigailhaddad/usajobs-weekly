@@ -1,0 +1,17 @@
+# GS-grade equivalents for pay plans other than the General Schedule, for topics with a GS cutoff
+# (senior tech: GS-15 and up; blink: GS-13 and up). select.gs_equivalent() reads this.
+#
+# Each plan maps its grade/band/level (as USAJobs writes it in minimumGrade/maximumGrade) to the HIGHEST
+# GS grade it is equivalent to; "senior" means above GS-15 (SES-level). A plan or grade not listed here is
+# not counted as equivalent to anything, and the run log lists the ones it saw, so gaps are visible.
+# Every entry needs a source: an OPM or agency document that states the equivalence.
+
+identity:          # the GS grade is the grade
+  plans: [GS, GG, GL, GM]
+  source: "GG (DCIPS/excepted, GS-equivalent grades), GL (law enforcement), GM (former GM): same grades as GS (OPM Guide to Data Standards, pay plan table)"
+
+senior:            # senior pay plans, above GS-15
+  plans: [ES, SL, ST, IE, EX]
+  source: "ES Senior Executive Service, SL senior-level, ST scientific/professional, IE SES-equivalent intelligence, EX Executive Schedule (OPM Guide to Data Standards)"
+
+plans: {}          # PLAN: {GRADE: highest GS equivalent (int) or "senior", ..., source: "..."}

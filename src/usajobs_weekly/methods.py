@@ -20,13 +20,15 @@ COMMON = ("Every posting is checked against its live usajobs.gov page before an 
 
 METHODS = {
     "senior-tech": (
-        "Postings opened this week at GS-14 and up (top of the advertised grade range) or on a senior pay plan "
-        "(ES, SL, ST, IE, EX), in series 2210 (IT), 1550 (computer science), 0854 (computer engineering), 1560 "
+        "Postings opened this week at GS-15 and up (top of the advertised grade range), the equivalent grade "
+        "or band in another pay system (DoD demonstration projects, NNSA, FAA and others, from a crosswalk "
+        "that cites a source for each), or a senior pay plan (ES, SL, ST, IE, EX), in series 2210 (IT), 1550 (computer science), 0854 (computer engineering), 1560 "
         "(data science) or 1515 (operations research). Identical postings (same title, agency and grade) are "
         "listed once, with the number of copies. Under each job is one duty Claude picked from the posting's "
         "Duties section, quoted word for word and checked in code against that section."),
     "short": (
-        "Postings opened this week at GS-13 and up, any hiring path, open for applications fewer than 4 days, "
+        "Postings opened this week at GS-13 and up (or the equivalent in another pay system, from the same "
+        "crosswalk), any hiring path, open for applications fewer than 4 days, "
         "counting from the open date to the posted close date or, when USAJobs shows an earlier expiration, "
         "that date (an earlier expiration is how an early closure shows up). Postings whose USAJobs expiration "
         "date is before their open date are left out: they closed early, but when is unknown."),

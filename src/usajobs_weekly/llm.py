@@ -226,7 +226,7 @@ Readers skim. Write 3 or 4 items in `sentences`; they are shown as a short lead 
   the list or the data. Plain, specific, a little dry is fine."""
 
 GUIDES = {
-    "senior-tech": "These are senior (GS-14 and up, or senior pay plans) federal tech jobs. Say in words what kinds of "
+    "senior-tech": "These are senior (GS-15 or equivalent and up, or senior pay plans) federal tech jobs. Say in words what kinds of "
                    "work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. "
                    "Bullets: two or three specific roles: their title, agency and place, and what the person will "
                    "actually do, quoting a duty.",
