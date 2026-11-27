@@ -21,7 +21,7 @@ def job_url(cn) -> str:
 
 def grade_label(r) -> str:
     lo, hi, plan = grade(r.get("minimumGrade")), grade(r.get("maximumGrade")), r.get("payScale") or ""
-    if lo is None and hi is None:
+    if (lo is None and hi is None) or (lo in (0, None) and hi in (0, None)):   # "ST-00": senior plans have no grade
         return str(plan)
     return f"{plan}-{lo}" if lo == hi or hi is None else f"{plan}-{lo}–{hi}"
 

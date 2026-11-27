@@ -271,3 +271,15 @@ def test_cancelled_postings_excluded_from_every_topic():
     assert sel.short_window(df)["usajobsControlNumber"].tolist() == ["live"]
     assert sel.weird_jobs(df, {"2210": 1})["usajobsControlNumber"].tolist() == ["live"]
     assert sel.spc_candidates(df)["usajobsControlNumber"].tolist() == ["live"]
+
+
+def test_no_agency_name_and_ungraded_senior_plan_render_cleanly(monkeypatch):
+    import pandas as pd
+    from usajobs_weekly import data, render
+    raw = pd.DataFrame([{"usajobsControlNumber": "892981600", "positionTitle": "Chief Data Officer",
+                         "hiringAgencyName": None, "hiringDepartmentName": "Department of the Air Force",
+                         "payScale": "ST", "minimumGrade": "00", "maximumGrade": "00"}])
+    monkeypatch.setattr(data, "_read", lambda *a, **k: raw.copy())
+    wk = data.load_week(__import__("datetime").date(2026, 11, 16))
+    line = render.line(wk.iloc[0])
+    assert "nan" not in line and "Department of the Air Force, ST" in line and "ST-0" not in line

@@ -44,7 +44,13 @@ def load_week(week_start: dt.date) -> pd.DataFrame:
     urls = [URL.format(m) for m in months_back(end - dt.timedelta(days=1), 3)]
     df = _read(urls, WEEK_COLUMNS,
                f"left(positionOpenDate, 10) >= '{week_start}' AND left(positionOpenDate, 10) < '{end}'")
-    return df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
+    df = df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
+    # 270 of 43,644 postings (Sep 28 – Nov 22, 2026) have no hiringAgencyName but do have a department
+    # (e.g. "Department of the Air Force"); without this they print as "nan".
+    blank = df["hiringAgencyName"].isna() | df["hiringAgencyName"].astype(str).str.strip().isin(["", "nan", "None"])
+    df.loc[blank, "hiringAgencyName"] = df.loc[blank, "hiringDepartmentName"]
+    df["hiringAgencyName"] = df["hiringAgencyName"].fillna("Agency not given")
+    return df
 
 
 def load_history(week_start: dt.date, days: int = 365) -> pd.DataFrame:
