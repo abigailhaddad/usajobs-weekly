@@ -44,7 +44,7 @@ METHODS = {
         "choices and variant spellings. Every error shown is quoted word for word from the posting and found "
         "on the live usajobs.gov page, both checked in code. Each posting's count is every error Claude found; "
         "up to 8 are shown, wrong words, garbled text, leftover template text and grammar first, and the rest "
-        "are counted by kind. The last section lists the errors found in the most postings that week."),
+        "are counted. The last section lists the errors found in the most postings that week."),
     "spc": (
         "Every posting that mentions Schedule Policy/Career in any spelling (P/C, Policy/Career, "
         "policy-influencing) is checked against the wording agencies use to place a position in it (\"you will "
@@ -53,7 +53,7 @@ METHODS = {
         "matched over 8 weeks (Sep 28 – Nov 22, 2026). Lines about who may apply, explanations of the schedule, "
         "Schedule C notices and SES boilerplate are left out. No LLM is used. The sentence shown is quoted from "
         "the posting and checked against the live usajobs.gov page when the email is built; a posting whose "
-        "sentence has since been removed is listed separately."),
+        "sentence has since been removed is left out."),
 }
 
 
