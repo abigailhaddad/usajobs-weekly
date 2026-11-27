@@ -44,3 +44,28 @@ def test_summary_blocks_send_when_too_many_unchecked():
     ok = {str(i): {"state": "ok"} for i in range(9)}
     assert verify.summary({**ok, "x": {"state": "fetch_failed"}})["safe_to_send"]          # 1 of 10
     assert not verify.summary({**ok, "x": {"state": "fetch_failed"}, "y": {"state": "fetch_failed"}})["safe_to_send"]
+
+
+def test_check_live_drops_canceled_and_renames(monkeypatch):
+    import pandas as pd
+    from usajobs_weekly import run
+    wk = pd.DataFrame({"usajobsControlNumber": ["a", "b", "c"], "positionTitle": ["A", "B", "C"]})
+    calls = []
+    def listed(keys, w, h):
+        calls.append(set(w["usajobsControlNumber"]))
+        return w[["usajobsControlNumber", "positionTitle"]]
+    monkeypatch.setattr(run, "listed_postings", listed)
+    states = {"a": {"state": "ok", "live_title": "A"}, "b": {"state": "canceled", "live_title": "B"},
+              "c": {"state": "title_changed", "live_title": "C, renamed"}}
+    monkeypatch.setattr(run.verify, "check_all", lambda ps: {cn: states[cn] for cn, _ in ps})
+    out, summ = run.check_live(["senior-tech"], wk, None)
+    assert out["usajobsControlNumber"].tolist() == ["a", "c"]
+    assert out.loc[out["usajobsControlNumber"] == "c", "positionTitle"].item() == "C, renamed"
+    assert summ["removed"] == ["b"] and summ["safe_to_send"]
+
+
+def test_no_live_check_refused_for_send():
+    import pytest
+    from usajobs_weekly import run
+    with pytest.raises(SystemExit):
+        run.main(["--week", "2026-11-16", "--mode", "send", "--no-live-check", "--no-llm"])

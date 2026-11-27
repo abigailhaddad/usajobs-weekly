@@ -220,3 +220,21 @@ def test_a_retry_that_passes_whole_is_used(monkeypatch):
     monkeypatch.setattr(llm, "_parse", lambda *a, **k: next(drafts))
     assert llm.synthesis("senior-tech", "d", COUNTS, ROWS, WEEK_AGENCIES) == \
         "The Coast Guard wants a chief information security officer."
+
+
+def test_number_heavy_draft_is_rewritten_then_dropped(monkeypatch):
+    from usajobs_weekly import llm
+    heavy = llm.Synthesis(sentences=[llm.Sentence(text="There are 19 cybersecurity jobs and 14 data jobs.", mentions=[])])
+    light = llm.Synthesis(sentences=[llm.Sentence(text="Cybersecurity jobs lead the list.", mentions=[])])
+    monkeypatch.setattr(llm, "check_sentence", lambda *a, **k: [])
+    seq = iter([heavy, light])
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: next(seq))
+    assert llm.synthesis("senior-tech", "", "19 14", [], set()) == "Cybersecurity jobs lead the list."
+    seq2 = iter([heavy, heavy])
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: next(seq2))
+    assert llm.synthesis("senior-tech", "", "19 14", [], set()) is None
+
+
+def test_grade_and_aircraft_designations_are_not_counted_as_numbers():
+    from usajobs_weekly import llm
+    assert llm.NUMBER_TOKENS.findall("a GS-14 role on the F-35 program, one of 12") == ["12"]

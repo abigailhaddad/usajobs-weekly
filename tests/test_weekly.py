@@ -164,3 +164,33 @@ def test_spc_rules():
                "Schedule Policy/Career employees are at-will employees at all times.",
                "AGENCIES MAY SEPARATE SCHEDULE C APPOINTEES IF THE CONFIDENTIAL OR POLICY-DETERMINING RELATIONSHIP ENDS."]:
         assert sel.spc_verdict("Job", no)[0] is None, no
+
+
+def test_expire_before_open_is_unknown_not_negative():
+    import pandas as pd
+    from usajobs_weekly import select as sel
+    df = pd.DataFrame([
+        {"positionOpenDate": "2026-11-18", "positionCloseDate": "2026-12-02", "positionExpireDate": "2026-11-17",
+         "payScale": "GS", "maximumGrade": "13", "positionOpeningStatus": "Job closed", "usajobsControlNumber": "neg"},
+        {"positionOpenDate": "2026-11-18", "positionCloseDate": "2026-11-20", "positionExpireDate": "2026-11-20",
+         "payScale": "GS", "maximumGrade": "13", "positionOpeningStatus": "Job closed", "usajobsControlNumber": "ok"},
+    ])
+    assert sel.open_days(df).isna().tolist() == [True, False]
+    assert sel.short_window(df)["usajobsControlNumber"].tolist() == ["ok"]
+    assert sel.unknown_window(df)["usajobsControlNumber"].tolist() == ["neg"]
+
+
+def test_cancelled_postings_excluded_from_every_topic():
+    import pandas as pd
+    from usajobs_weekly import select as sel
+    base = {"jobCategories": '[{"series": "2210"}]', "payScale": "GS", "maximumGrade": "15",
+            "positionOpenDate": "2026-11-16", "positionCloseDate": "2026-11-17", "positionExpireDate": "2026-11-17",
+            "positionTitle": "IT Specialist",
+            "text": "As a condition of employment for accepting this position, you will be serving in a position in "
+                    "Schedule Policy/Career of the excepted service."}
+    df = pd.DataFrame([{**base, "usajobsControlNumber": "live", "positionOpeningStatus": "Job closed"},
+                       {**base, "usajobsControlNumber": "dead", "positionOpeningStatus": "Job canceled"}])
+    assert sel.senior_tech(df)["usajobsControlNumber"].tolist() == ["live"]
+    assert sel.short_window(df)["usajobsControlNumber"].tolist() == ["live"]
+    assert sel.weird_jobs(df, {"2210": 1})["usajobsControlNumber"].tolist() == ["live"]
+    assert sel.spc_candidates(df)["usajobsControlNumber"].tolist() == ["live"]

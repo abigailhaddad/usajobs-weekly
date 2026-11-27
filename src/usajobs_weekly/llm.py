@@ -206,8 +206,10 @@ with other weeks. Say what the jobs actually are.
 {guide}
 
 Write 2 to 4 short, plain sentences, one per item in `sentences`.
-- Numbers: use only numbers that appear under Counts, written as digits the same way. Never count anything
-  yourself, and don't use words like "most", "half", "every" or "none" (they are counts too).
+- Numbers: readers find lists of counts boring. Use at most ONE number in the whole paragraph, and only if it
+  says something the list below doesn't; usually use none. Describe in words instead. Any number you do use
+  must appear under Counts, written as digits the same way. Never count anything yourself, and don't use words
+  like "most", "half", "every" or "none" (they are counts too).
 - Names: give job titles, agencies and places in the postings' own words, without quotation marks, and write
   titles in lowercase (a supervisory textile technologist) except proper names and acronyms. For every title,
   agency, place or duty you name, add a mention: the posting number, the field it comes from, and the words
@@ -220,13 +222,14 @@ Write 2 to 4 short, plain sentences, one per item in `sentences`.
   the list or the data. Plain, specific, a little dry is fine."""
 
 GUIDES = {
-    "senior-tech": "These are senior (GS-14 and up, or senior pay plans) federal tech jobs. Start with what kinds of "
-                   "work they are (cybersecurity, data, cloud, AI, IT leadership and so on), using the counts by kind. "
-                   "Then name a few specific roles that stand out by title (a chief information security officer, a "
-                   "chief data officer) and what they work on, and say where the jobs are.",
-    "short": "These are GS-13-and-up federal jobs that were open for applications less than 4 days. Say what kinds "
-             "of jobs get windows this short, at which agencies, and whether they are open to the public or only "
-             "to current federal employees and other specific groups.",
+    "senior-tech": "These are senior (GS-14 and up, or senior pay plans) federal tech jobs. Say in words what kinds of "
+                   "work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. "
+                   "Spend most of the paragraph on two or three specific roles: their title, agency and place, and "
+                   "what the person will actually do, quoting a duty.",
+    "short": "These are GS-13-and-up federal jobs that were open for applications less than 4 days. Say in words "
+             "what kinds of jobs get windows this short and at which agencies, with one or two specific examples "
+             "(title, agency, place, a quoted duty). Mention whether examples were open to the public or limited "
+             "to current federal employees, without counting.",
     "weird": "These are federal jobs in occupational series that were posted fewer than 10 times in the year "
              "before. Say what makes this week's set odd: what the people in these jobs actually do.",
     "edits": "These are the federal job postings with the most copyediting errors this week, with the errors "
@@ -234,6 +237,10 @@ GUIDES = {
              "copied into many postings, or one posting's own), and quote the funniest or most striking one with "
              "its fix.",
 }
+
+MAX_NUMBERS = 1
+# Digits only: the sentence checks already reject spelled-out numbers that aren't in the counts.
+NUMBER_TOKENS = re.compile(r"(?<![\w.\-])\d[\d,]*(?:\.\d+)?(?![\w])")  # not "GS-14" or "F-35"
 
 HYPE = re.compile(r"\b(?:striking(?:ly)?|notabl[ey]|remarkabl[ey]|interesting(?:ly)?|fascinating|surprising(?:ly)?|"
                   r"impressive|intriguing|stunning|incredibl[ey]|amazing|dramatic(?:ally)?|exciting|standout|"
@@ -406,6 +413,10 @@ def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_
         checked = [(s, check_sentence(s, rows, counts, agencies_in_week, extra_quotes)) for s in r.sentences[:4]]
         ok = [s.text.strip() for s, p in checked if not p]
         bad = [{"sentence": s.text, "problems": p} for s, p in checked if p]
+        n_nums = len(NUMBER_TOKENS.findall(" ".join(ok)))
+        if n_nums > MAX_NUMBERS:     # the user asked for fewer numbers: more than one sends the draft back
+            bad.append({"sentence": " ".join(ok), "problems": [f"{n_nums} numbers; use at most {MAX_NUMBERS}"]})
+            ok = []                  # a number-heavy draft is never used, even in part
         report.append({"topic": key, "attempt": attempt, "kept": ok, "dropped": bad})
         if not bad:          # a draft that passes whole is used whole (it was written as one paragraph)
             best = ok

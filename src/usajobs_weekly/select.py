@@ -38,11 +38,16 @@ def _day(s: pd.Series) -> pd.Series:
     return pd.to_datetime(s.astype(str).str[:10], errors="coerce")
 
 
+def cancelled(df: pd.DataFrame) -> pd.Series:
+    """Cancelled as of when the data was collected. (Later cancellations: run.check_live, on the live page.)"""
+    return df["positionOpeningStatus"].eq("Job canceled")
+
+
 def senior_tech(df: pd.DataFrame) -> pd.DataFrame:
-    """GS-14 and up (top of the advertised range) or a senior pay plan, in a tech series."""
+    """GS-14 and up (top of the advertised range) or a senior pay plan, in a tech series. Not cancelled."""
     tech = df["jobCategories"].map(lambda v: bool(TECH_SERIES & set(series(v))))
     gs_senior = df["payScale"].isin(GS_LIKE) & df["maximumGrade"].map(grade).fillna(0).ge(14)
-    return df[tech & (gs_senior | df["payScale"].isin(SENIOR_PLANS))]
+    return df[tech & (gs_senior | df["payScale"].isin(SENIOR_PLANS)) & ~cancelled(df)]
 
 
 def open_days(df: pd.DataFrame) -> pd.Series:
@@ -50,7 +55,10 @@ def open_days(df: pd.DataFrame) -> pd.Series:
     An expire date before the close date is how an early closure shows up (checked on 3 postings whose
     live pages said "This job announcement has closed" while the close date was still ahead)."""
     o, c, x = _day(df["positionOpenDate"]), _day(df["positionCloseDate"]), _day(df["positionExpireDate"])
-    return (pd.concat([c, x], axis=1).min(axis=1) - o).dt.days
+    d = (pd.concat([c, x], axis=1).min(axis=1) - o).dt.days
+    # An expire date before the open date can't be a real window (139 of 43,644 postings, Sep 28 –
+    # Nov 22, 2026). The live pages say these closed early but not when, so the window is unknown.
+    return d.where(d >= 0)
 
 
 def closed_early(df: pd.DataFrame) -> pd.Series:
@@ -61,7 +69,7 @@ def short_window(df: pd.DataFrame, max_days: int = 4, min_grade: int = 13) -> pd
     """Open fewer than max_days, GS-13 and up, not cancelled. Any hiring path."""
     d = open_days(df)
     gs = df["payScale"].isin(GS_LIKE) & df["maximumGrade"].map(grade).fillna(0).ge(min_grade)
-    out = df[d.lt(max_days) & gs & ~df["positionOpeningStatus"].eq("Job canceled")].copy()
+    out = df[d.lt(max_days) & gs & ~cancelled(df)].copy()  # unknown windows (NaN) are out
     out["open_days"] = d[out.index].astype(int)
     out["closed_early"] = closed_early(out)
     return out
@@ -76,12 +84,12 @@ def rare_series_counts(history: pd.DataFrame) -> dict[str, int]:
 
 
 def weird_jobs(df: pd.DataFrame, counts: dict[str, int], below: int = 10) -> pd.DataFrame:
-    """Postings in a series posted fewer than `below` times in the prior year."""
+    """Postings in a series posted fewer than `below` times in the prior year. Not cancelled."""
     def rarest(v):
         ss = series(v)
         return min(((counts.get(s, 0), s) for s in ss), default=(None, None))
     r = df["jobCategories"].map(rarest)
-    out = df[r.map(lambda t: t[0] is not None and t[0] < below)].copy()
+    out = df[r.map(lambda t: t[0] is not None and t[0] < below) & ~cancelled(df)].copy()
     out["rare_series"] = r[out.index].map(lambda t: t[1])
     out["prior_year_count"] = r[out.index].map(lambda t: t[0])
     return out
@@ -110,6 +118,7 @@ def _norm(t) -> str:
 def spc_candidates(df: pd.DataFrame, context: int = 300) -> pd.DataFrame:
     """Postings whose title or text matches SPC_NET, with the text around each match for the LLM."""
     rows = []
+    df = df[~cancelled(df)]
     for i, r in df.iterrows():
         t = _norm(r["positionTitle"]) + " \n " + _norm(r["text"])
         spans = [t[max(0, m.start() - context): m.end() + context] for m in SPC_NET.finditer(t)]
@@ -191,3 +200,9 @@ def collapse(df: pd.DataFrame) -> pd.DataFrame:
     out = df.assign(_k=key).groupby("_k", sort=False, as_index=False).head(1).copy()
     out["copies"] = key.value_counts()[out["_k"]].to_numpy()
     return out.drop(columns="_k")
+
+
+def unknown_window(df: pd.DataFrame, min_grade: int = 13) -> pd.DataFrame:
+    """GS-13+ postings whose window can't be known (expire date before open date): left out of short_window."""
+    gs = df["payScale"].isin(GS_LIKE) & df["maximumGrade"].map(grade).fillna(0).ge(min_grade)
+    return df[open_days(df).isna() & _day(df["positionOpenDate"]).notna() & gs]

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import data, edits, posts, render, synth
+from . import data, edits, posts, render, synth, verify
 from . import select as sel
 
 TOPICS = {  # key: (Buttondown tag, subject prefix)
@@ -90,9 +90,12 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             labels = llm.classify(d0, synth.BLINK_KINDS, "the kind of work")
             counts, digest = synth.blink_facts(df, labels)
             intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
+        unknown = sel.unknown_window(wk)
+        print(json.dumps({"short_unknown_window_left_out": unknown["usajobsControlNumber"].tolist()}), file=sys.stderr)
         how = ("GS-13 and up, opened this week, open fewer than 4 days counting from the open date to the "
                "posted close date or, when USAJobs shows an earlier expiration, that date. Cancelled postings "
-               "are left out.")
+               "are left out, and so are postings whose USAJobs expiration date is before their open date"
+               + (f" ({len(unknown)} this week)" if len(unknown) else "") + ": they closed early, but when is unknown.")
     elif key == "weird":
         df = sel.collapse(sel.weird_jobs(wk, sel.rare_series_counts(history))).sort_values("prior_year_count")
         n = int(df["copies"].sum())
@@ -204,6 +207,45 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             "edition": week.isoformat()}
 
 
+def listed_postings(keys: list[str], wk: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
+    """Every posting any of these topics could list, by the same rules build() uses (code only, no LLM)."""
+    parts = []
+    if "senior-tech" in keys:
+        parts.append(sel.senior_tech(wk))
+    if "short" in keys:
+        parts.append(sel.short_window(wk))
+    if "weird" in keys:
+        parts.append(sel.weird_jobs(wk, sel.rare_series_counts(history)))
+    if "spc" in keys:
+        parts.append(sel.spc_candidates(wk))
+    if "edits" in keys:
+        parts.append(edits.candidates(wk, edits.hits(wk)))
+    if not parts:
+        return wk.iloc[0:0]
+    return pd.concat(parts)[["usajobsControlNumber", "positionTitle"]].drop_duplicates("usajobsControlNumber")
+
+
+def check_live(keys: list[str], wk: pd.DataFrame, history: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Check every posting the emails would list against usajobs.gov; drop gone and canceled ones, use the live
+    title for renamed ones. Repeat until stable: dropping a posting can bring another into a topic."""
+    results: dict[str, dict] = {}
+    for _ in range(4):
+        todo = listed_postings(keys, wk, history)
+        todo = todo[~todo["usajobsControlNumber"].isin(results)]
+        if todo.empty:
+            break
+        results.update(verify.check_all(list(zip(todo["usajobsControlNumber"], todo["positionTitle"]))))
+        dead = {cn for cn, r in results.items() if r["state"] in ("gone", "canceled")}
+        wk = wk[~wk["usajobsControlNumber"].isin(dead)].copy()
+        for cn, r in results.items():
+            if r["state"] == "title_changed" and r["live_title"]:
+                wk.loc[wk["usajobsControlNumber"] == cn, "positionTitle"] = r["live_title"]
+    summ = verify.summary(results)
+    summ["removed"] = sorted(cn for cn, r in results.items() if r["state"] in ("gone", "canceled"))
+    summ["renamed"] = {cn: r["live_title"] for cn, r in results.items() if r["state"] == "title_changed"}
+    return wk.reset_index(drop=True), summ
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="usajobs-weekly")
     ap.add_argument("--week", help="Monday the week starts (default: last full week)")
@@ -212,6 +254,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=Path("out"))
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--preview-to", action="append", default=[])
+    ap.add_argument("--no-live-check", action="store_true",
+                    help="skip checking postings against usajobs.gov (dry runs only; draft and send always check)")
     ap.add_argument("--example", action="store_true",
                     help="label drafts as examples (subject and edition), so they never count as that week's edition")
     a = ap.parse_args(argv)
@@ -226,9 +270,19 @@ def main(argv=None) -> int:
     for k in keys:
         if k not in TOPICS:
             ap.error(f"unknown topic {k}; known: {', '.join(TOPICS)}")
+    if a.no_live_check and a.mode != "dry-run":
+        ap.error("--no-live-check is for dry runs only; drafts and sends are always checked against usajobs.gov")
     wk = data.load_week(week)
     history = data.load_history(week)
     a.out.mkdir(parents=True, exist_ok=True)
+    if not a.no_live_check:
+        wk, live = check_live(keys, wk, history)
+        (a.out / f"{week}_live-check.json").write_text(json.dumps(live, indent=2))
+        print(json.dumps({"live_check": {k: v for k, v in live.items() if k != "renamed"}}), file=sys.stderr)
+        if a.mode == "send" and not live["safe_to_send"]:
+            print(f"NOT SENDING, saving drafts instead: {live['fetch_failed']} of {live['postings']} postings "
+                  "could not be checked on usajobs.gov", file=sys.stderr)
+            a.mode = "draft"
     for k in keys:
         e = build(k, week, wk, history, use_llm=not a.no_llm)
         if e is None:

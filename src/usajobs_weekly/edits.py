@@ -191,7 +191,9 @@ def hits(wk: pd.DataFrame) -> pd.DataFrame:
 
 def candidates(wk: pd.DataFrame, h: pd.DataFrame, n: int = 10) -> pd.DataFrame:
     """The n postings with the most distinct errors found by the screen (ties: more kinds first)."""
-    found = h.drop_duplicates(["usajobsControlNumber", "match"])
+    live = set(wk.loc[~wk["positionOpeningStatus"].eq("Job canceled"), "usajobsControlNumber"]) \
+        if "positionOpeningStatus" in wk else set(wk["usajobsControlNumber"])
+    found = h[h["usajobsControlNumber"].isin(live)].drop_duplicates(["usajobsControlNumber", "match"])
     score = found.groupby("usajobsControlNumber").agg(errors=("match", "size"), kinds=("kind", "nunique"))
     top = score.sort_values(["errors", "kinds"], ascending=False).head(n)
     return wk.merge(top, left_on="usajobsControlNumber", right_index=True).sort_values(
