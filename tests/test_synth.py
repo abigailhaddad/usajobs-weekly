@@ -257,4 +257,4 @@ def test_openings_are_a_short_lead_and_short_bullets(monkeypatch):
 
 def test_length_caps():
     from usajobs_weekly import run, synth
-    assert synth.SHOW == 5 and run.DUTY_MAX == 15
+    assert synth.SHOW == 5 and not hasattr(run, "DUTY_MAX")   # every senior tech job gets a duty quote

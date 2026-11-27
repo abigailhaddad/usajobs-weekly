@@ -37,7 +37,7 @@ METHODS = {
         "another pay system, or a senior pay plan (ES, SL, ST, IE, EX), in series 2210 (IT), 1550 (computer "
         "science), 0854 (computer engineering), 1560 (data science) or 1515 (operations research). " + PAY + " "
         "Identical postings (same title, agency and grade) are listed once, with the number of copies. Under "
-        "each of the first 15 jobs is one duty Claude picked from the posting's Duties section, quoted word for "
+        "each job is one duty Claude picked from the posting's Duties section, quoted word for "
         "word and checked in code against that section."),
     "short": (
         "Postings opened this week at GS-14 and up (or the equivalent in another pay system), any hiring path, "

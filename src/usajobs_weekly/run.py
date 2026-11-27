@@ -45,7 +45,6 @@ def agencies(wk: pd.DataFrame) -> set[str]:
     return {a for a in names if len(a) >= 6}
 
 
-DUTY_MAX = 15   # senior tech: duty quotes for at most this many jobs per email
 
 
 def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> dict | None:
@@ -59,9 +58,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
         n = int(df["copies"].sum())
         duty = {}  # control number -> one duty quoted from that posting's Duties section, checked in code
         if use_llm and n:
-            # A duty quote only for the first DUTY_MAX jobs in email order, so a big week stays readable.
-            order = [cn for _, g in render.by_agency(df) for cn in g["usajobsControlNumber"]][:DUTY_MAX]
-            df_quotes = df[df["usajobsControlNumber"].isin(order)]
+            df_quotes = df   # every job gets a duty quote (the user's call: they all need one)
             secs = [synth.duties_section(t) for t in df_quotes["text"]]
             picks = llm.pick_duties(list(zip(df_quotes["positionTitle"].astype(str), secs)))
             missing = []
