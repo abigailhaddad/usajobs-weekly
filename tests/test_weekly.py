@@ -153,3 +153,22 @@ def test_audit_skips_policies_then_career_but_flags_joined_forms():
     df = frame(post(1, text="rules, regulations, and policies. Career Transition Assistance Plan"),
                post(2, text="Human Capital/ Policy & Career Programs"))
     assert [cn for cn, _ in sel.spc_audit_misses(df)] == ["2"]
+
+
+def test_spc_rules():
+    from usajobs_weekly import select as sel
+    v, s = sel.spc_verdict("Job", "Pay. Additional information Condition of Employment: As a condition of employment for "
+                           "accepting this position, you will be serving in a position in Schedule Policy/Career of the "
+                           "excepted service. Next.")
+    assert v == "is" and s.startswith("As a condition") and s.endswith("excepted service.")
+    assert sel.spc_verdict("Job", "CONDITIONS: A s a condition, you will: B e serving in a position in Schedule "
+                           "Policy/Career of the excepted service.")[0] == "is"
+    assert sel.spc_verdict("Job", "This position is in the Execpted Service Schedule Policy/Career.")[0] == "is"
+    assert sel.spc_verdict("Budget Analyst (Schedule Policy/Career)", "x")[0] == "is"
+    assert sel.spc_verdict("Job", "has been identified as potentially meeting the requirements of Schedule "
+                           "Policy/Career.")[0] == "maybe"
+    for no in ["current USCIS Schedule Policy/Career employees with competitive status, and USCIS CTAP eligibles.",
+               "NOTE: If you are currently serving in a Schedule P/C position and previously held a competitive appointment.",
+               "Schedule Policy/Career employees are at-will employees at all times.",
+               "AGENCIES MAY SEPARATE SCHEDULE C APPOINTEES IF THE CONFIDENTIAL OR POLICY-DETERMINING RELATIONSHIP ENDS."]:
+        assert sel.spc_verdict("Job", no)[0] is None, no

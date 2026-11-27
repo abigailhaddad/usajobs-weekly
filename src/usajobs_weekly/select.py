@@ -120,6 +120,56 @@ def spc_candidates(df: pd.DataFrame, context: int = 300) -> pd.DataFrame:
     return out
 
 
+# ── Schedule Policy/Career verdicts by rule ──────────────────────────────────
+# Written from every distinct sentence the net matched over 8 weeks (Sep 28 – Nov 22, 2026: 126 sentences,
+# 471 matches). A posting is "is" if any IS rule matches, else "maybe" if a MAYBE rule does, else it isn't
+# listed. Sentences that only mention P/C (eligibility lines like "current USCIS Schedule Policy/Career
+# employees with competitive status", explanations of what P/C means, Schedule C notices, SES boilerplate)
+# match no rule. A posting the net catches that no rule decides is printed in the run log for review.
+_PC = r"sch(?:edule|\.)?\s*(?:policy\s*/\s*career|p\s*/\s*c)\b"
+SPC_IS = [re.compile(p, re.I) for p in [
+    rf"serving\s+in\s+a\s+position\s+in\s+{_PC}",                       # "you will be serving in a position in …"
+    rf"assigned\s+to\s+a\s+position\s+within\s+the\s+{_PC}",
+    rf"(?:this|the)\s+(?:position|role)\s+is\s+(?:in\s+(?:the\s+)?(?:execpted|excepted)\s+service\s+)?"
+    rf"(?:in|designated\s+(?:under|as\s+part\s+of)|classified\s+under|covered\s+by(?:\s+the)?)\s+{_PC}",
+    rf"this\s+is\s+a\s+{_PC}\s+(?:position|of\s+the\s+excepted\s+service\s+(?:position|appointment))",
+    rf"excepted\s+service\s+position\s*-\s*{_PC}\s+position",           # DoWEA / PACAF header
+    rf"appointed\s+under\s+{_PC}",
+    rf"evaluated\s+under\s+{_PC}\s+excepted\s+service\s+appointment",
+    rf"appointment\s+under\s+{_PC}\s+authority",
+    rf"position\s+(?:is\s+)?in\s+the\s+(?:execpted|excepted)\s+service\s+{_PC}",  # "is in the Execpted Service Schedule Policy/Career"
+]]
+SPC_MAYBE = [re.compile(p, re.I) for p in [
+    rf"potentially\s+meeting\s+the\s+requirements\s+of\s+{_PC}",
+    rf"designation\s+will\s+be\s+updated\s+to\s+{_PC}",
+    rf"designates\s+the\s+position\s+as\s+\W?{_PC}",
+    r"position\s+designated\s+as\s+policy[\s\-–—]*influencing",          # P/C in substance, not by name
+]]
+SPC_TITLE = re.compile(rf"\(\s*{_PC}\s*\)", re.I)                         # "Supervisory Budget Analyst (Schedule Policy/Career)"
+
+
+def _sentence(t: str, m: re.Match) -> str:
+    a = max(t.rfind(". ", 0, m.start()) + 2, t.rfind("\n", 0, m.start()) + 1, 0)
+    colon = t.rfind(": ", a, m.start())          # drop a heading run into the sentence ("Additional information …: ")
+    if colon >= 0:
+        a = colon + 2
+    b = t.find(". ", m.end())
+    return t[a: len(t) if b < 0 else b + 1].strip()
+
+
+def spc_verdict(title: str, text: str) -> tuple[str | None, str]:
+    """("is" | "maybe" | None, the deciding sentence, quoted from the posting)."""
+    if SPC_TITLE.search(_norm(title)):
+        return "is", _norm(title)
+    t = _norm(text)
+    for rules, v in ((SPC_IS, "is"), (SPC_MAYBE, "maybe")):
+        for rx in rules:
+            m = rx.search(t)
+            if m:
+                return v, _sentence(t, m)
+    return None, ""
+
+
 def spc_audit_misses(df: pd.DataFrame) -> list[tuple[str, str]]:
     """(control number, matched text) for loose-pattern hits that SPC_NET did not catch."""
     out = []

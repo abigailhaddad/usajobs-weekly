@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import data, posts, render
+from . import data, edits, posts, render
 from . import select as sel
 
 TOPICS = {  # key: (Buttondown tag, subject prefix)
@@ -76,7 +76,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
         sections = [("Rare jobs posted this week", lines)]
         how = "Postings in an occupational series that was posted fewer than 10 times in the 365 days before this week."
     elif key == "edits":
-        from . import edits
+
         h = edits.hits(wk)
         cands = edits.candidates(wk, h)
         posts = []
@@ -121,35 +121,45 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, prio
                "Claude copyedits the top 10 for clear errors only, leaving out judgment calls; every error shown is "
                "quoted word for word from the posting and found on the live usajobs.gov page, both checked in code.")
     elif key == "spc":
-        if not use_llm:
-            print("spc: skipped (needs the LLM to read each candidate)", file=sys.stderr)
-            return None
+        # Rules, no LLM: select.SPC_IS / SPC_MAYBE were written from every sentence the net matched over 8 weeks.
         cands = sel.spc_candidates(wk)
-        keep, maybe, dropped = [], [], []
+        keep, maybe, removed, undecided = [], [], [], []
+        checked = dt.date.today().strftime("%B %-d")
         for _, r in cands.iterrows():
-            j = llm.classify_spc(r["positionTitle"], r["hiringAgencyName"], r["spc_context"],
-                                 str(r["positionTitle"]) + " " + str(r["text"]))
-            if j is None:
-                dropped.append((r["usajobsControlNumber"], "quote not found in posting"))
-            elif j.verdict == "position_is_schedule_pc":
-                keep.append(render.line(r, "", f"{j.what_the_job_does} “{j.quote}”".strip()))
-            elif j.verdict == "position_may_be_schedule_pc":
-                maybe.append(render.line(r, "", f"{j.what_the_job_does} “{j.quote}”".strip()))
+            v, sentence = sel.spc_verdict(r["positionTitle"], r["text"])
+            if not v:
+                undecided.append(r["usajobsControlNumber"])
+                continue
+            # The posting can be edited after it opens: check the sentence is still on the live page.
+            page = edits.fetch_page(r["usajobsControlNumber"])
+            title_rule = sentence == sel._norm(r["positionTitle"])
+            live = None if page is None else (title_rule or llm.quote_in(sentence, page, min_len=20))
+            note = f"“{sentence}”" + (" (live page not checked)" if live is None else "")
+            if live is False:
+                removed.append(render.line(r, "", f"When posted: “{sentence}” The live page no longer says this "
+                                                  f"(checked {checked})."))
+            elif v == "is":
+                keep.append(render.line(r, "", note))
             else:
-                dropped.append((r["usajobsControlNumber"], j.verdict))
+                maybe.append(render.line(r, "", note))
         n = len(keep)
         sections = [("This position is in Schedule Policy/Career", keep),
-                    ("May be, or only under a condition", maybe)]
-        extra = f"{len(maybe)} more say the position may be in Schedule Policy/Career."
+                    ("May be, or only under a condition", maybe),
+                    ("Said Schedule Policy/Career when posted, but no longer does", removed)]
+        intro = (f"{n} posting{'s' if n != 1 else ''} this week say the position is in Schedule Policy/Career"
+                 + (f"; {len(maybe)} more say it may be" if maybe else "")
+                 + (f"; {len(removed)} said so when posted and has since been edited to drop it" if removed else "")
+                 + ".")
         how = ("Every posting that mentions Schedule Policy/Career in any spelling (P/C, Policy/Career, "
-               "policy-influencing, confidential/policy-determining) is read by Claude, which decides whether the "
-               "position itself is in it and quotes the sentence that says so; a quote that is not in the posting "
-               "word for word drops the posting. Eligibility lines, SES boilerplate and Schedule C notices are left out.")
-        print(json.dumps({"spc_candidates": len(cands), "kept": len(keep), "maybe": len(maybe),
-                          "dropped": [str(d) for d in dropped],
-                          "audit_misses": sel.spc_audit_misses(wk)}, default=str), file=sys.stderr)
-
-    if use_llm and n:
+               "policy-influencing) is checked against the wording agencies use to place a position in it "
+               "(\"you will be serving in a position in Schedule Policy/Career\", \"this is a Schedule Policy/Career "
+               "position\", the title) or to say it may be. Lines about who may apply, explanations of the schedule, "
+               "Schedule C notices and SES boilerplate are left out. The sentence shown is quoted from the posting and "
+               "checked against the live usajobs.gov page when this email is built.")
+        print(json.dumps({"spc_candidates": len(cands), "is": len(keep), "maybe": len(maybe), "removed": len(removed),
+                          "not_listed": undecided, "audit_misses": sel.spc_audit_misses(wk)}, default=str),
+              file=sys.stderr)
+    if use_llm and n and key != "spc":
         intro = llm.intro(subj, facts_line(subj, n, prior.get(key, []), extra))
     subject = f"{subj}: week of {label}" + (f" ({n})" if n else "")
     return {"topic": tag, "subject": subject, "body": render.body(intro, sections, how), "count": n,
