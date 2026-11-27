@@ -223,7 +223,21 @@ Readers skim. Write 3 or 4 items in `sentences`; they are shown as a short lead 
 - Never use he, she, his or her for the person in a job; write "the person", "the job" or rephrase.
 - No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
   "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
-  the list or the data. Plain, specific, a little dry is fine."""
+  the list or the data.
+
+Voice: {voice}"""
+
+VOICE = ("dry and a little wry, like a colleague who reads every posting and points out the good bits. Short "
+         "declarative sentences. Let the job or the error be the joke by describing it exactly (\"the Army needs "
+         "forklift crews who can calculate magazine floor-load limits\"); never announce that something is funny "
+         "or odd. No puns, no exclamation marks, and no mocking the people who wrote the postings or will hold the "
+         "jobs.")
+VOICES = {
+    "senior-tech": VOICE + " Keep it light: mostly plain, with at most one wry turn.",
+    "short": VOICE + " Keep it light: mostly plain, with at most one wry turn.",
+    "weird": VOICE,
+    "edits": VOICE + " The errors are the material; quote them and their fixes deadpan.",
+}
 
 GUIDES = {
     "senior-tech": "These are senior (GS-15 or equivalent and up, or senior pay plans) federal tech jobs. Say in words what kinds of "
@@ -441,7 +455,7 @@ def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_
     user = f"Section: {key}\n\nCounts:\n{counts}\n\nPostings:\n{digest}"
     best, report = None, []
     for attempt in (1, 2):
-        r = _parse(Synthesis, SYNTH_SYSTEM.format(guide=GUIDES[key]), user, effort="medium", max_tokens=4000)
+        r = _parse(Synthesis, SYNTH_SYSTEM.format(guide=GUIDES[key], voice=VOICES[key]), user, effort="medium", max_tokens=4000)
         checked = [(s, check_sentence(s, rows, counts, agencies_in_week, extra_quotes) + length_problems(s.text, i))
                    for i, s in enumerate(r.sentences[:4])]
         ok = [s.text.strip() for s, p in checked if not p]
