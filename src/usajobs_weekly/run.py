@@ -20,14 +20,9 @@ import pandas as pd
 from . import data, edits, posts, render, synth, verify
 from . import select as sel
 
-TOPICS = {  # key: (Buttondown tag, subject prefix)
-    "senior-tech": ("Senior tech jobs", "Senior federal tech jobs"),
-    "spc": ("Schedule Policy/Career jobs", "Schedule Policy/Career postings"),
-    "weird": ("Weird jobs", "Weird federal jobs"),
-    "short": ("Blink-and-you-missed-it jobs", "Blink-and-you-missed-it federal jobs"),
-    "edits": ("Worst-edited job postings", "Worst-edited federal job postings"),
-    "titles": ("Still Not Plain Language Job Titles", "Still Not Plain Language Job Titles"),
-}
+T = render.TEXT                  # every word of the emails: the text: section of prompts.yaml
+TOPICS = T["topics"]             # key: {tag: Buttondown tag, subject: subject's start}
+H = T["headings"]
 
 
 def last_full_week(today: dt.date) -> dt.date:
@@ -50,7 +45,7 @@ def agencies(wk: pd.DataFrame) -> set[str]:
 def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> dict | None:
     from . import llm  # imported only when building, so --help works without the SDK configured
     label = render.week_label(week)
-    tag, subj = TOPICS[key]
+    tag, subj = TOPICS[key]["tag"], TOPICS[key]["subject"]
     sections, intro, n = [], None, 0
 
     if key == "senior-tech":
@@ -86,12 +81,12 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
         df = sel.collapse(sel.short_window(wk))
         n = int(df["copies"].sum())
         def window(d: int) -> str:
-            return "closed the day it opened" if d == 0 else f"{d}-day window"
+            return T["closed_same_day"] if d == 0 else T["window"].format(days=d)
         lines = [render.line(r, f" — {window(int(r['open_days']))}"
-                             + (", closed early" if r["closed_early"] and int(r["open_days"]) > 0 else ""))
+                             + (T["closed_early"] if r["closed_early"] and int(r["open_days"]) > 0 else ""))
                  for _, r in
                  df.sort_values(["open_days", "positionTitle"]).iterrows()]
-        sections = [("Opened this week, open 1 day or less", lines)]
+        sections = [(H["short"], lines)]
         if use_llm and n:
             df = df.sort_values(["open_days", "positionTitle"])
             _, d0 = synth.blink_facts(df, {})
@@ -107,7 +102,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
         for _, r in df.iterrows():
             note = llm.item_note(r["positionTitle"], r["hiringAgencyName"], r["text"]) if use_llm else None
             lines.append(render.line(r, "", note))   # how rare the series is stays on the methods page, not per job
-        sections = [("Rare jobs posted this week", lines)]
+        sections = [(H["weird"], lines)]
         if use_llm and n:
             counts, digest = synth.weird_facts(df)
             intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
@@ -130,23 +125,23 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
                 errs = live  # an error copied from a template is still an error in this posting
                 shown, rest = synth.pick_errors(errs)  # the telling kinds first; the count stays every error
                 shown = [f"“{e.quote.strip()}” → {e.fix.strip()} ({e.kind})" for e in shown]
-                more = f"…and {len(rest)} more" if rest else ""
+                more = T["more_errors"].format(n=len(rest)) if rest else ""
             else:  # screen only: a preview for checking, never sent (count stays 0)
                 own = h[h["usajobsControlNumber"] == r["usajobsControlNumber"]]
                 errs = own.drop_duplicates("match")["match"].tolist()
                 shown = [f"“{m}” ({k})" for m, k in own.drop_duplicates("match")[["match", "kind"]].values]
-                more = f"…and {len(shown) - synth.SHOW} more" if len(shown) > synth.SHOW else ""
+                more = T["more_errors"].format(n=len(shown) - synth.SHOW) if len(shown) > synth.SHOW else ""
                 shown = shown[:synth.SHOW]
             posts.append((len(errs), r, shown, more, errs))
         posts = sorted(posts, key=lambda x: -x[0])[:5]
         lines = []
         for k, r, shown, more, _ in posts:
-            lines.append(render.line(r, f" — {k} error{'s' if k != 1 else ''}"))
+            lines.append(render.line(r, (T["error_one"] if k == 1 else T["error_many"]).format(n=k)))
             lines += [f"  - {render.esc(x)}" for x in shown] + ([f"  - {render.esc(more)}"] if more else [])
         tmpl = edits.template_errors(wk, h)
-        tlines = [f"- “{render.esc(t.match)}”: copied into {t.postings:,} postings "
-                  f"([example]({render.job_url(t.example)}))" for t in tmpl.itertuples()]
-        sections = [("The most errors this week", lines), ("The same error in many postings this week", tlines)]
+        tlines = ["- " + T["template_error"].format(match=render.esc(t.match), postings=f"{t.postings:,}",
+                                                   url=render.job_url(t.example)) for t in tmpl.itertuples()]
+        sections = [(H["edits_most"], lines), (H["edits_template"], tlines)]
         n = len(posts) if use_llm else 0
         if use_llm and n:
             corpus = synth.Corpus(wk["usajobsControlNumber"], wk["text"], llm.norm)
@@ -174,11 +169,11 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
                 if p is None:
                     dropped.append(r["usajobsControlNumber"])
                     continue
-                lines.append(render.line(r, f" ({b.kind})", f"In plain words: {p.plain}"))
+                lines.append(render.line(r, f" ({b.kind})", T["plain_title"].format(plain=p.plain)))
                 if len(lines) == tt.SHOW:
                     break
             log({"titles": {"distinct": len(d), "picked": len(picks), "shown": len(lines), "no_plain_title": dropped}})
-            sections = [("This week's least plain job titles", lines)]
+            sections = [(H["titles"], lines)]
             n = len(lines)
     elif key == "spc":
         # Rules, no LLM: select.SPC_IS / SPC_MAYBE were written from every sentence the net matched over 8 weeks.
@@ -193,7 +188,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             page = edits.fetch_page(r["usajobsControlNumber"])
             title_rule = sentence == sel._norm(r["positionTitle"])
             live = None if page is None else (title_rule or llm.quote_in(sentence, page, min_len=20))
-            note = f"“{sentence}”" + (" (live page not checked)" if live is None else "")
+            note = f"“{sentence}”" + (T["not_live_checked"] if live is None else "")
             if live is False:      # sentence edited away since posting: left out (the user doesn't want them listed)
                 removed.append(r["usajobsControlNumber"])
             elif v == "is":
@@ -201,12 +196,11 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
             else:
                 maybe.append(render.line(r, "", note))
         n = len(keep)
-        sections = [("This position is in Schedule Policy/Career", keep),
-                    ("May be, or only under a condition", maybe)]
+        sections = [(H["spc_is"], keep), (H["spc_maybe"], maybe)]
         print(json.dumps({"spc_candidates": len(cands), "is": len(keep), "maybe": len(maybe), "edited_away_left_out": removed,
                           "not_listed": undecided, "audit_misses": sel.spc_audit_misses(wk)}, default=str),
               file=sys.stderr)
-    subject = f"{subj}: week of {label}"
+    subject = T["subject"].format(subject=subj, week=label)
     return {"topic": tag, "subject": subject, "body": render.body(intro, sections, key, claude=use_llm and key != "spc"), "count": n,
             "edition": week.isoformat()}
 

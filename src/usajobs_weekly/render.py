@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import datetime as dt
 
+from pathlib import Path
+
 import pandas as pd
+import yaml
 
 from .select import grade
+
+TEXT = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text(encoding="utf-8"))["text"]   # every word code writes
 
 
 def esc(s) -> str:
@@ -36,23 +41,23 @@ def line(r, extra: str = "", note: str | None = None) -> str:
     copies = int(r.get("copies") or 1)
     out = (f"- [{esc(r['positionTitle'])}]({job_url(r['usajobsControlNumber'])}), "
            f"{esc(r['hiringAgencyName'] or r.get('hiringDepartmentName'))}, {grade_label(r)}{extra}"
-           + (f" ({copies} postings)" if copies > 1 else ""))
+           + (TEXT["copies"].format(copies=copies) if copies > 1 else ""))
     return out + (f"  \n  {esc(note)}" if note else "")
 
 
 def body(intro: str | None, sections: list[tuple[str, list[str]]], slug: str, claude: bool = False) -> str:
-    """The email body, ending in one line: "Written with Claude. [How this is made](...)" when the email has any
-    Claude-written or Claude-picked text, else just the link. What code checks is on the methods page."""
+    """The email body, ending in one line: TEXT["written_with_claude"] + the footer when the email has any
+    Claude-written or Claude-picked text, else just the footer. What code checks is on the methods page."""
     from .methods import footer
     out = [intro, ""] if intro else []
     for head, lines in sections:
         if lines:
             out += [f"## {head}", ""] + lines + [""]
-    out += [("Written with Claude. " if claude else "") + footer(slug)]
+    out += [(TEXT["written_with_claude"] if claude else "") + footer(slug)]
     return "\n".join(out)
 
 
 def by_agency(df: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
-    key = df["hiringAgencyName"].fillna(df["hiringDepartmentName"]).fillna("Agency not given")
+    key = df["hiringAgencyName"].fillna(df["hiringDepartmentName"]).fillna(TEXT["agency_not_given"])
     order = key.value_counts().index
     return [(a, df[key == a].sort_values("positionTitle")) for a in order]

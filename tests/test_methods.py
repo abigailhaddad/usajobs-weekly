@@ -54,7 +54,7 @@ def test_methods_pages_hard_code_nothing_that_drifts():
         assert "claude-" not in md.lower(), slug
         assert not re.search(r"\$\s?\d", prose), slug
         assert not re.search(r"\d", prose), f"{slug}: a number belongs in the linked file, not the page"
-        names = " ".join(" ".join(v) for v in TOPICS.values()).lower()   # a topic's own name may appear
+        names = " ".join(" ".join(v.values()) for v in TOPICS.values()).lower()   # a topic's own name may appear
         hits = [x for x in literals if x.lower() in prose.lower() and x.lower() not in names]
         assert not hits, f"{slug}: copied from the rules: {hits}"
 

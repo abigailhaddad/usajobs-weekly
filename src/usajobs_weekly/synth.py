@@ -196,7 +196,7 @@ def blink_facts(df: pd.DataFrame, labels: dict[int, str]) -> tuple[str, str]:
     internal = paths.map(lambda p: INTERNAL in p)
     d = df["open_days"].astype(int)
     window = d.map(lambda x: "expiration date earlier than open date" if x < 0 else
-                   ("closed the day it opened" if x == 0 else f"{x} day{'s' if x != 1 else ''}"))
+                   (render.TEXT["closed_same_day"] if x == 0 else f"{x} day{'s' if x != 1 else ''}"))
     counts = "\n".join([
         f"Postings: {int(w.sum())}.",
         f"By kind of work (one label per posting): {label_counts(df, labels)}.",
@@ -210,7 +210,7 @@ def blink_facts(df: pd.DataFrame, labels: dict[int, str]) -> tuple[str, str]:
     for i, (_, r) in enumerate(df.iterrows()):
         x = int(r["open_days"])
         lines.append(digest_line(i + 1, r, f" | open {x} day{'s' if x != 1 else ''}"
-                                 + (", closed early" if r["closed_early"] else "")
+                                 + (render.TEXT["closed_early"] if r["closed_early"] else "")
                                  + f" | hiring paths: {', '.join(hiring_paths(r['hiringPaths'])) or 'not given'}"
                                  + (f" | kind: {labels.get(i + 1, 'not labelled')}" if labels else "")))
     return counts, "\n".join(lines)

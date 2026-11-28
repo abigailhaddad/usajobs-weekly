@@ -11,6 +11,8 @@ import datetime as dt
 import duckdb
 import pandas as pd
 
+from .render import TEXT
+
 URL = "https://huggingface.co/datasets/abigailhaddad/usajobs-scraping/resolve/main/data/{}.parquet"
 
 WEEK_COLUMNS = [
@@ -49,7 +51,7 @@ def load_week(week_start: dt.date) -> pd.DataFrame:
     # (e.g. "Department of the Air Force"); without this they print as "nan".
     blank = df["hiringAgencyName"].isna() | df["hiringAgencyName"].astype(str).str.strip().isin(["", "nan", "None"])
     df.loc[blank, "hiringAgencyName"] = df.loc[blank, "hiringDepartmentName"]
-    df["hiringAgencyName"] = df["hiringAgencyName"].fillna("Agency not given")
+    df["hiringAgencyName"] = df["hiringAgencyName"].fillna(TEXT["agency_not_given"])
     return df
 
 

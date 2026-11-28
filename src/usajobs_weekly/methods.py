@@ -64,7 +64,8 @@ METHODS = {
 
 
 def footer(slug: str) -> str:
-    return f"[How this is made]({SITE}/{slug}/#how) · [Code]({REPO})"
+    from .render import TEXT
+    return TEXT["footer"].format(site=SITE, slug=slug, repo=REPO)
 
 
 def text(slug: str) -> str:

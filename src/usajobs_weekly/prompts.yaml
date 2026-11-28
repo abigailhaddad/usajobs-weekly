@@ -1,5 +1,5 @@
-# Prompts, model and label sets for the USAJobs topics (senior-tech, short, weird, edits, titles; spc uses no
-# LLM). llm.py and synth.py load this file. Selection rules live in select.py and edits.py.
+# Prompts, model, label sets and email text for the USAJobs topics (senior-tech, short, weird, edits, titles; spc uses no
+# LLM). llm.py, synth.py and render.py load this file. Selection rules live in select.py and edits.py.
 # opening: the opening paragraph for each topic; {guide} is guides.<topic>, {voice} is voice plus voice_extra.<topic>.
 # spc_unused: kept for llm.classify_spc, which run.py no longer calls (Schedule Policy/Career is decided by rule).
 model: claude-opus-5-5
@@ -165,3 +165,47 @@ prompts:
     what_the_job_does: one plain sentence on what the person in the job does, from the announcement's duties.
     No adjectives of your own. If the announcement doesn't describe the duties, leave it empty. Never write
     about the announcement, passages or text themselves.
+# text: every word of the emails that code (not Claude) writes. {placeholders} are filled by run.py and render.py.
+#   topics: one entry per topic key, in the order they are built: the Buttondown tag (exactly) and the subject's start.
+text:
+  topics:
+    senior-tech:
+      tag: Senior tech jobs
+      subject: Senior federal tech jobs
+    spc:
+      tag: Schedule Policy/Career jobs
+      subject: Schedule Policy/Career postings
+    weird:
+      tag: Weird jobs
+      subject: Weird federal jobs
+    short:
+      tag: Blink-and-you-missed-it jobs
+      subject: Blink-and-you-missed-it federal jobs
+    edits:
+      tag: Worst-edited job postings
+      subject: Worst-edited federal job postings
+    titles:
+      tag: Still Not Plain Language Job Titles
+      subject: Still Not Plain Language Job Titles
+  subject: "{subject}: week of {week}"
+  headings:
+    short: Opened this week, open 1 day or less
+    weird: Rare jobs posted this week
+    edits_most: The most errors this week
+    edits_template: The same error in many postings this week
+    titles: This week's least plain job titles
+    spc_is: This position is in Schedule Policy/Career
+    spc_maybe: May be, or only under a condition
+  copies: " ({copies} postings)"
+  closed_same_day: closed the day it opened
+  window: "{days}-day window"
+  closed_early: ", closed early"
+  error_one: " — {n} error"
+  error_many: " — {n} errors"
+  more_errors: "…and {n} more"
+  template_error: "“{match}”: copied into {postings} postings ([example]({url}))"
+  plain_title: "In plain words: {plain}"
+  not_live_checked: " (live page not checked)"
+  agency_not_given: Agency not given
+  written_with_claude: "Written with Claude. "
+  footer: "[How this is made]({site}/{slug}/#how) · [Code]({repo})"
