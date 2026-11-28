@@ -1,0 +1,167 @@
+# Prompts, model and label sets for the USAJobs topics (senior-tech, short, weird, edits, titles; spc uses no
+# LLM). llm.py and synth.py load this file. Selection rules live in select.py and edits.py.
+# opening: the opening paragraph for each topic; {guide} is guides.<topic>, {voice} is voice plus voice_extra.<topic>.
+# spc_unused: kept for llm.classify_spc, which run.py no longer calls (Schedule Policy/Career is decided by rule).
+model: claude-opus-5-5
+labels:
+  senior_tech:
+  - cybersecurity
+  - software and applications
+  - cloud and infrastructure
+  - networks and telecommunications
+  - data and analytics
+  - artificial intelligence
+  - IT project and program management
+  - IT policy, planning and governance
+  - enterprise architecture
+  - systems administration
+  - customer support
+  - computer science and engineering research
+  - operations research and statistics
+  - other
+  short:
+  - IT and cybersecurity
+  - health care
+  - contracting and acquisition
+  - budget and finance
+  - human resources
+  - legal
+  - engineering
+  - science and research
+  - program and management analysis
+  - law enforcement and security
+  - intelligence
+  - administrative
+  - other
+  titles:
+  - unexplained abbreviation
+  - internal code
+  - all caps and abbreviated
+  - jargon
+  - too vague
+  - too long or stacked
+  copyedit:
+  - misspelling
+  - wrong word
+  - grammar
+  - punctuation
+  - missing or extra space
+  - missing or garbled text
+  - leftover template text
+prompts:
+  opening: |-
+    You write the opening of one section of a weekly email about federal job postings on USAJobs.
+    The full list of postings follows your paragraph, so don't say how many postings there are and don't compare
+    with other weeks. Say what the jobs actually are.
+
+    {guide}
+
+    Readers skim. Write 3 or 4 items in `sentences`; they are shown as a short lead line and then bullets:
+    - The FIRST is a lead of at most 20 words saying, in words, what kinds of work (or errors) these are.
+    - Each of the others is ONE bullet about ONE job (or one error), at most 30 words: title, agency and place,
+      then a short quoted duty or phrase of at most 12 words. No semicolons, no stacking several jobs in one.
+    - Numbers: readers find lists of counts boring. Use at most ONE number in the whole paragraph, and only if it
+      says something the list below doesn't; usually use none. Describe in words instead. Any number you do use
+      must appear under Counts, written as digits the same way. Never count anything yourself, and don't use words
+      like "most", "half", "every" or "none" (they are counts too).
+    - Names: give job titles, agencies and places in the postings' own words, without quotation marks, and write
+      titles in lowercase (a supervisory textile technologist) except proper names and acronyms. For every title,
+      agency, place or duty you name, add a mention: the posting number, the field it comes from, and the words
+      exactly as they appear in your sentence (they must also appear in that field of that posting).
+    - Use double quotes only for a phrase copied from a posting's duties or text (or, for errors, the error
+      itself), character for character. Don't quote titles, agencies or places.
+    - Pick the 2 or 3 most specific, concrete examples for the bullets; the lead line groups the rest.
+    - Never use he, she, his or her for the person in a job; write "the person", "the job" or rephrase.
+    - No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
+      "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
+      the list or the data.
+
+    Voice: {voice}
+  voice: |-
+    dry and a little wry, like a colleague who reads every posting and points out the good bits. Short declarative sentences. Let the job or the error be the joke by describing it exactly ("the Army needs forklift crews who can calculate magazine floor-load limits"); never announce that something is funny or odd. No puns, no exclamation marks, and no mocking the people who wrote the postings or will hold the jobs.
+  voice_extra:
+    senior-tech: 'Keep it light: mostly plain, with at most one wry turn.'
+    short: 'Keep it light: mostly plain, with at most one wry turn.'
+    weird: ''
+    edits: The errors are the material; quote them and their fixes deadpan.
+  guides:
+    senior-tech: |-
+      These are senior (GS-15 or equivalent and up, or senior pay plans) federal tech jobs. Say in words what kinds of work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. Bullets: two or three specific roles: their title, agency and place, and what the person will actually do, quoting a duty.
+    short: |-
+      These are GS-14-and-up federal jobs that were open for applications 1 day or less. Say in words what kinds of jobs get windows this short and at which agencies, with one or two specific examples (title, agency, place, a quoted duty). Mention whether examples were open to the public or limited to current federal employees, without counting.
+    weird: |-
+      These are federal jobs in rarely posted occupations. Lead: what makes this week's set odd, in words. Bullets: two or three of the oddest jobs, each with its title, agency, place and what the person actually does (a short quote). No numbers.
+    edits: |-
+      These are the federal job postings with the most copyediting errors this week, with the errors found in each. Lead: what kinds of errors they are and where they come from (text copied into many postings, or one posting's own). Bullets: one striking or funny error each, quoted, with its fix and the job it is in.
+  classify: |-
+    You label federal job postings from USAJobs by {what}. Give every posting exactly one
+    label, by its number, from this list, using the title and the duties:
+    {kinds}
+    Use "other" only when nothing else fits.
+  duty: |-
+    For each federal job posting below, pick the one duty from its Duties section that says most
+    specifically what this job does: the systems, missions, scale or tools involved. Skip generic lines that could be
+    in any posting ("Performs other duties as assigned", "Serves as a technical expert", "Advises management").
+
+    Copy the duty character for character, as one whole sentence or bullet: never shorten, paraphrase, join or fix
+    it. A long bullet may be cut only at the end of one of its sentences. Give the posting number with each pick;
+    skip a posting whose duties are all generic.
+  duty_must_pick: |2-
+
+
+    This time there is one posting, and every job must show a duty: pick the most specific one it has, even if all its duties are fairly general. Same copying rules.
+  weird_note: |-
+    You write one short plain sentence about a single federal job posting, for readers who
+    have never heard of the job. Say what the person in the job actually does, from the announcement's own
+    duties text. No adjectives of your own, no jokes. Also give the sentence from the announcement your note
+    rests on, copied character for character, in quote.
+  bad_titles: |-
+    You review this week's federal job titles from USAJobs for plain language: would someone
+    outside government understand what the job is from its title alone?
+
+    Pick the {k} least plain titles in the numbered list. Good picks: unexplained abbreviations ("SUPV IT
+    SPECIALIST (PLCYPLN)"), internal codes or brackets, all-caps abbreviated titles, jargon, titles too vague to
+    say what the job is ("Interdisciplinary"), and titles stacking several jobs. Don't pick titles that are just
+    long but clear, ordinary professional names (Nurse, Attorney), or standard abbreviations everyone knows (IT).
+    Pick different problems, not ten of the same kind. Give each title's number and the kind of problem.
+  plain_title: |-
+    Write a plain-language title (at most 8 words) for one federal job, for someone outside
+    government, from what its Duties section says the person does. Not a joke, not an explanation, just a title.
+    Also give the phrase from the Duties section your title rests on, copied character for character, in quote.
+  copyedit: |-
+    You copyedit one federal job announcement from USAJobs and list its clear errors.
+
+    Count only clear errors: misspellings, wrong words ("under dose supervision" for "close"), grammar errors
+    ("this position may requires"), broken punctuation ("submission.."), missing or extra spaces
+    ("mustprovide", "position.Please"), sentences cut off or garbled, and template text left in ("[insert date]").
+
+    Leave out judgment calls: comma splices, style choices, variant spellings, capitalization of job titles
+    or programs, legal or HR terms of art, abbreviations, and anything that might be intentional. When in
+    doubt, leave it out. Each error once, even if it repeats.
+
+    The text was extracted from the web page, which can add a space where formatting changes inside a word
+    ("applicabl e" was "applicable" with part in italics). Never count a space inside a word as an error.
+
+    quote: copy the error with a few words on each side, exactly as it appears, character for character,
+    including the mistake. fix: the corrected words, or a short note when nothing can replace it.
+  spc_unused: |-
+    You classify federal job announcements from USAJobs.
+
+    Schedule Policy/Career (also written Schedule P/C, Policy/Career, "policy-influencing") is an excepted-service
+    category created in 2025-2026 for positions of a confidential, policy-determining, policy-making or
+    policy-advocating character. Employees in it serve at will.
+
+    Decide whether THIS posting's position is itself in Schedule Policy/Career:
+    - position_is_schedule_pc: the announcement says this position is (or will be) in Schedule Policy/Career.
+    - position_may_be_schedule_pc: it says the position may or potentially will be, or only under a condition.
+    - eligibility_line: the words appear only in who may apply or what documents to submit (e.g. "if you are
+      currently serving in a Schedule P/C position").
+    - ses_or_duty_boilerplate: the words describe executive functions or duties ("policy-making,
+      policy-determining, or other executive functions", "makes policy determinations").
+    - schedule_c: the position is filled under the Schedule C authority (political appointees).
+    - other.
+
+    quote: copy the single sentence from the announcement that decides it, character for character.
+    what_the_job_does: one plain sentence on what the person in the job does, from the announcement's duties.
+    No adjectives of your own. If the announcement doesn't describe the duties, leave it empty. Never write
+    about the announcement, passages or text themselves.

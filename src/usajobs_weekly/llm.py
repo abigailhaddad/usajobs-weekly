@@ -9,17 +9,22 @@
 3. One line per weird job (item_note), with a supporting quote from that posting.
 4. Copyediting the worst-edited postings (copyedit): every error quoted word for word from the posting.
 
-Model: claude-opus-5-5 with structured outputs; low effort for the per-posting classification.
+Model, prompts and label sets: prompts.yaml. Structured outputs; low effort for the per-posting classification.
 """
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Literal
+
+import yaml
 
 import anthropic
 from pydantic import BaseModel, create_model
 
-MODEL = "claude-opus-5-5"
+CONFIG = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text(encoding="utf-8"))
+P = CONFIG["prompts"]
+MODEL = CONFIG["model"]
 FALLBACK = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
 
 _client = None
@@ -61,26 +66,7 @@ class SPCJudgment(BaseModel):
     what_the_job_does: str
 
 
-SPC_SYSTEM = """You classify federal job announcements from USAJobs.
-
-Schedule Policy/Career (also written Schedule P/C, Policy/Career, "policy-influencing") is an excepted-service
-category created in 2025-2026 for positions of a confidential, policy-determining, policy-making or
-policy-advocating character. Employees in it serve at will.
-
-Decide whether THIS posting's position is itself in Schedule Policy/Career:
-- position_is_schedule_pc: the announcement says this position is (or will be) in Schedule Policy/Career.
-- position_may_be_schedule_pc: it says the position may or potentially will be, or only under a condition.
-- eligibility_line: the words appear only in who may apply or what documents to submit (e.g. "if you are
-  currently serving in a Schedule P/C position").
-- ses_or_duty_boilerplate: the words describe executive functions or duties ("policy-making,
-  policy-determining, or other executive functions", "makes policy determinations").
-- schedule_c: the position is filled under the Schedule C authority (political appointees).
-- other.
-
-quote: copy the single sentence from the announcement that decides it, character for character.
-what_the_job_does: one plain sentence on what the person in the job does, from the announcement's duties.
-No adjectives of your own. If the announcement doesn't describe the duties, leave it empty. Never write
-about the announcement, passages or text themselves."""
+SPC_SYSTEM = P["spc_unused"]
 
 
 def classify_spc(title: str, agency: str, context: str, full_text: str) -> SPCJudgment | None:
@@ -140,10 +126,7 @@ def classify(postings: str, kinds: list[str], what: str) -> dict[int, str]:
     return out
 
 
-CLASSIFY_SYSTEM = """You label federal job postings from USAJobs by {what}. Give every posting exactly one
-label, by its number, from this list, using the title and the duties:
-{kinds}
-Use "other" only when nothing else fits."""
+CLASSIFY_SYSTEM = P["classify"]
 
 
 # ── One duty per senior tech job ──────────────────────────────────────────
@@ -157,17 +140,10 @@ class DutyPicks(BaseModel):
     picks: list[DutyPick]
 
 
-DUTY_SYSTEM = """For each federal job posting below, pick the one duty from its Duties section that says most
-specifically what this job does: the systems, missions, scale or tools involved. Skip generic lines that could be
-in any posting ("Performs other duties as assigned", "Serves as a technical expert", "Advises management").
-
-Copy the duty character for character, as one whole sentence or bullet: never shorten, paraphrase, join or fix
-it. A long bullet may be cut only at the end of one of its sentences. Give the posting number with each pick;
-skip a posting whose duties are all generic."""
+DUTY_SYSTEM = P["duty"]
 
 
-MUST_PICK = ("\n\nThis time there is one posting, and every job must show a duty: pick the most specific one it has, "
-             "even if all its duties are fairly general. Same copying rules.")
+MUST_PICK = P["duty_must_pick"]
 
 
 def pick_duties(items: list[tuple[str, str]], batch: int = 15) -> dict[int, str]:
@@ -209,63 +185,12 @@ class Synthesis(BaseModel):
     sentences: list[Sentence]
 
 
-SYNTH_SYSTEM = """You write the opening of one section of a weekly email about federal job postings on USAJobs.
-The full list of postings follows your paragraph, so don't say how many postings there are and don't compare
-with other weeks. Say what the jobs actually are.
+SYNTH_SYSTEM = P["opening"]
 
-{guide}
+VOICE = P["voice"]
+VOICES = {k: VOICE + (" " + x if x else "") for k, x in P["voice_extra"].items()}
 
-Readers skim. Write 3 or 4 items in `sentences`; they are shown as a short lead line and then bullets:
-- The FIRST is a lead of at most 20 words saying, in words, what kinds of work (or errors) these are.
-- Each of the others is ONE bullet about ONE job (or one error), at most 30 words: title, agency and place,
-  then a short quoted duty or phrase of at most 12 words. No semicolons, no stacking several jobs in one.
-- Numbers: readers find lists of counts boring. Use at most ONE number in the whole paragraph, and only if it
-  says something the list below doesn't; usually use none. Describe in words instead. Any number you do use
-  must appear under Counts, written as digits the same way. Never count anything yourself, and don't use words
-  like "most", "half", "every" or "none" (they are counts too).
-- Names: give job titles, agencies and places in the postings' own words, without quotation marks, and write
-  titles in lowercase (a supervisory textile technologist) except proper names and acronyms. For every title,
-  agency, place or duty you name, add a mention: the posting number, the field it comes from, and the words
-  exactly as they appear in your sentence (they must also appear in that field of that posting).
-- Use double quotes only for a phrase copied from a posting's duties or text (or, for errors, the error
-  itself), character for character. Don't quote titles, agencies or places.
-- Pick the 2 or 3 most specific, concrete examples for the bullets; the lead line groups the rest.
-- Never use he, she, his or her for the person in a job; write "the person", "the job" or rephrase.
-- No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
-  "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
-  the list or the data.
-
-Voice: {voice}"""
-
-VOICE = ("dry and a little wry, like a colleague who reads every posting and points out the good bits. Short "
-         "declarative sentences. Let the job or the error be the joke by describing it exactly (\"the Army needs "
-         "forklift crews who can calculate magazine floor-load limits\"); never announce that something is funny "
-         "or odd. No puns, no exclamation marks, and no mocking the people who wrote the postings or will hold the "
-         "jobs.")
-VOICES = {
-    "senior-tech": VOICE + " Keep it light: mostly plain, with at most one wry turn.",
-    "short": VOICE + " Keep it light: mostly plain, with at most one wry turn.",
-    "weird": VOICE,
-    "edits": VOICE + " The errors are the material; quote them and their fixes deadpan.",
-}
-
-GUIDES = {
-    "senior-tech": "These are senior (GS-15 or equivalent and up, or senior pay plans) federal tech jobs. Say in words what kinds of "
-                   "work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. "
-                   "Bullets: two or three specific roles: their title, agency and place, and what the person will "
-                   "actually do, quoting a duty.",
-    "short": "These are GS-14-and-up federal jobs that were open for applications 1 day or less. Say in words "
-             "what kinds of jobs get windows this short and at which agencies, with one or two specific examples "
-             "(title, agency, place, a quoted duty). Mention whether examples were open to the public or limited "
-             "to current federal employees, without counting.",
-    "weird": "These are federal jobs in rarely posted occupations. Lead: what makes this week's set odd, in "
-             "words. Bullets: two or three of the oddest jobs, each with its title, agency, place and what the "
-             "person actually does (a short quote). No numbers.",
-    "edits": "These are the federal job postings with the most copyediting errors this week, with the errors "
-             "found in each. Lead: what kinds of errors they are and where they come from (text copied into many "
-             "postings, or one posting's own). Bullets: one striking or funny error each, quoted, with its fix "
-             "and the job it is in.",
-}
+GUIDES = dict(P["guides"])
 
 MAX_NUMBERS = 1
 # Digits only: the sentence checks already reject spelled-out numbers that aren't in the counts.
@@ -493,10 +418,7 @@ class ItemNote(BaseModel):
     quote: str
 
 
-NOTE_SYSTEM = """You write one short plain sentence about a single federal job posting, for readers who
-have never heard of the job. Say what the person in the job actually does, from the announcement's own
-duties text. No adjectives of your own, no jokes. Also give the sentence from the announcement your note
-rests on, copied character for character, in quote."""
+NOTE_SYSTEM = P["weird_note"]
 
 
 def item_note(title: str, agency: str, text: str) -> str | None:
@@ -507,28 +429,19 @@ def item_note(title: str, agency: str, text: str) -> str | None:
 
 # ── Worst job titles ──────────────────────────────────────────────────────
 
-TITLE_KINDS = ["unexplained abbreviation", "internal code", "all caps and abbreviated", "jargon", "too vague",
-               "too long or stacked"]
+TITLE_KINDS = CONFIG["labels"]["titles"]
 
 
 class BadTitle(BaseModel):
     n: int                  # the title's number in the list
-    kind: Literal["unexplained abbreviation", "internal code", "all caps and abbreviated", "jargon", "too vague",
-                  "too long or stacked"]
+    kind: Literal[tuple(TITLE_KINDS)]
 
 
 class BadTitles(BaseModel):
     titles: list[BadTitle]
 
 
-BAD_TITLES_SYSTEM = """You review this week's federal job titles from USAJobs for plain language: would someone
-outside government understand what the job is from its title alone?
-
-Pick the {k} least plain titles in the numbered list. Good picks: unexplained abbreviations ("SUPV IT
-SPECIALIST (PLCYPLN)"), internal codes or brackets, all-caps abbreviated titles, jargon, titles too vague to
-say what the job is ("Interdisciplinary"), and titles stacking several jobs. Don't pick titles that are just
-long but clear, ordinary professional names (Nurse, Attorney), or standard abbreviations everyone knows (IT).
-Pick different problems, not ten of the same kind. Give each title's number and the kind of problem."""
+BAD_TITLES_SYSTEM = P["bad_titles"]
 
 
 class PlainTitle(BaseModel):
@@ -536,9 +449,7 @@ class PlainTitle(BaseModel):
     quote: str
 
 
-PLAIN_TITLE_SYSTEM = """Write a plain-language title (at most 8 words) for one federal job, for someone outside
-government, from what its Duties section says the person does. Not a joke, not an explanation, just a title.
-Also give the phrase from the Duties section your title rests on, copied character for character, in quote."""
+PLAIN_TITLE_SYSTEM = P["plain_title"]
 
 
 def bad_titles(titles: list[str], k: int) -> list[BadTitle]:
@@ -569,29 +480,14 @@ def plain_title(title: str, duties: str) -> PlainTitle | None:
 class EditError(BaseModel):
     quote: str          # the erroneous text with a few words around it, copied exactly
     fix: str            # the corrected text, or a short note ("sentence ends there") when nothing can replace it
-    kind: Literal["misspelling", "wrong word", "grammar", "punctuation", "missing or extra space",
-                  "missing or garbled text", "leftover template text"]
+    kind: Literal[tuple(CONFIG["labels"]["copyedit"])]
 
 
 class Copyedit(BaseModel):
     errors: list[EditError]
 
 
-COPYEDIT_SYSTEM = """You copyedit one federal job announcement from USAJobs and list its clear errors.
-
-Count only clear errors: misspellings, wrong words ("under dose supervision" for "close"), grammar errors
-("this position may requires"), broken punctuation ("submission.."), missing or extra spaces
-("mustprovide", "position.Please"), sentences cut off or garbled, and template text left in ("[insert date]").
-
-Leave out judgment calls: comma splices, style choices, variant spellings, capitalization of job titles
-or programs, legal or HR terms of art, abbreviations, and anything that might be intentional. When in
-doubt, leave it out. Each error once, even if it repeats.
-
-The text was extracted from the web page, which can add a space where formatting changes inside a word
-("applicabl e" was "applicable" with part in italics). Never count a space inside a word as an error.
-
-quote: copy the error with a few words on each side, exactly as it appears, character for character,
-including the mistake. fix: the corrected words, or a short note when nothing can replace it."""
+COPYEDIT_SYSTEM = P["copyedit"]
 
 
 def copyedit(title: str, agency: str, text: str) -> list[EditError]:

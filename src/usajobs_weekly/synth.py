@@ -19,18 +19,10 @@ import re
 
 import pandas as pd
 
-from . import render
+from . import llm, render
 
-SENIOR_TECH_KINDS = [
-    "cybersecurity", "software and applications", "cloud and infrastructure", "networks and telecommunications",
-    "data and analytics", "artificial intelligence", "IT project and program management",
-    "IT policy, planning and governance", "enterprise architecture", "systems administration",
-    "customer support", "computer science and engineering research", "operations research and statistics",
-    "other"]
-BLINK_KINDS = [
-    "IT and cybersecurity", "health care", "contracting and acquisition", "budget and finance", "human resources",
-    "legal", "engineering", "science and research", "program and management analysis",
-    "law enforcement and security", "intelligence", "administrative", "other"]
+SENIOR_TECH_KINDS = llm.CONFIG["labels"]["senior_tech"]   # label sets: prompts.yaml
+BLINK_KINDS = llm.CONFIG["labels"]["short"]
 
 PUBLIC = "The public"
 INTERNAL = "Internal to an agency"
