@@ -23,3 +23,7 @@ pip install -e ".[test]"
 usajobs-weekly --no-llm --mode dry-run --out out
 pytest -q
 ```
+
+## License
+
+MIT (see [`LICENSE`](LICENSE)).
