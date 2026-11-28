@@ -63,7 +63,7 @@ METHODS = {
 
 
 def footer(slug: str) -> str:
-    return f"How this list is made, and past editions: {SITE}/{slug}/#how"
+    return f"[How this is made]({SITE}/{slug}/#how)"
 
 
 def text(slug: str) -> str:
