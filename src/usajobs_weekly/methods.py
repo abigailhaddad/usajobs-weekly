@@ -12,7 +12,8 @@ import sys
 from pathlib import Path
 
 SITE = "https://data-stories.abigailhaddad.com"
-CODE = "https://github.com/abigailhaddad/usajobs-weekly/blob/main/src/usajobs_weekly/"
+REPO = "https://github.com/abigailhaddad/usajobs-weekly"   # the one place the repo URL is written
+CODE = REPO + "/blob/main/src/usajobs_weekly/"
 DATA = "- Data: [USAJobs postings, mirrored on Hugging Face](https://huggingface.co/datasets/abigailhaddad/usajobs-scraping)"
 LIVE = f"- Live check: every posting against its usajobs.gov page before sending ([verify.py]({CODE}verify.py))"
 PROMPTS = f"[prompts.yaml]({CODE}prompts.yaml)"
@@ -63,7 +64,7 @@ METHODS = {
 
 
 def footer(slug: str) -> str:
-    return f"[How this is made]({SITE}/{slug}/#how)"
+    return f"[How this is made]({SITE}/{slug}/#how) · [Code]({REPO})"
 
 
 def text(slug: str) -> str:

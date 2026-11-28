@@ -16,14 +16,16 @@ def test_every_topic_has_a_committed_methods_file_matching_the_module():
 
 def test_email_ends_with_one_short_footer_line():
     b = render.body("Opening.", [("Jobs", ["- a job"])], "senior-tech", claude=True)
-    assert b.splitlines()[-1] == "Written with Claude. [How this is made](https://data-stories.abigailhaddad.com/senior-tech/#how)"
+    assert b.splitlines()[-1] == ("Written with Claude. [How this is made](https://data-stories.abigailhaddad.com/senior-tech/#how)"
+                                 " · [Code](https://github.com/abigailhaddad/usajobs-weekly)")
     assert "past editions" not in b and "checked in code" not in b and "*" not in b.splitlines()[-2:][0]
     assert b.count("Claude") == 1                                        # no separate Claude note line
 
 
 def test_code_only_footer_says_nothing_about_claude():
     b = render.body(None, [("Jobs", ["- a job"])], "spc")
-    assert b.splitlines()[-1] == "[How this is made](https://data-stories.abigailhaddad.com/spc/#how)"
+    assert b.splitlines()[-1] == ("[How this is made](https://data-stories.abigailhaddad.com/spc/#how)"
+                                 " · [Code](https://github.com/abigailhaddad/usajobs-weekly)")
     assert "Claude" not in b
 
 
