@@ -278,6 +278,7 @@ def main(argv=None) -> int:
     wk = wk[~tests].reset_index(drop=True)
     history = data.load_history(week)
     a.out.mkdir(parents=True, exist_ok=True)
+    held = False   # a held send saves drafts and then fails the run, so someone notices
     if not a.no_live_check:
         wk, live = check_live(keys, wk, history)
         (a.out / f"{week}_live-check.json").write_text(json.dumps(live, indent=2))
@@ -286,6 +287,7 @@ def main(argv=None) -> int:
             print(f"NOT SENDING, saving drafts instead: {live['fetch_failed']} of {live['postings']} postings "
                   "could not be checked on usajobs.gov", file=sys.stderr)
             a.mode = "draft"
+            held = True
     for k in keys:
         e = build(k, week, wk, history, use_llm=not a.no_llm)
         if e is None:
@@ -302,6 +304,10 @@ def main(argv=None) -> int:
             if a.mode == "send" and not a.example and posts.was_sent(r):
                 p = posts.write_post(Path("."), e["topic"], k, e["edition"], e["subject"], e["body"])
                 print(json.dumps({"post": str(p)}))
+    if held:
+        print("HELD: the scheduled send was saved as drafts because the live check failed; failing the run",
+              file=sys.stderr)
+        return 2
     return 0
 
 

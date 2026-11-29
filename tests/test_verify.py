@@ -69,3 +69,44 @@ def test_no_live_check_refused_for_send():
     from usajobs_weekly import run
     with pytest.raises(SystemExit):
         run.main(["--week", "2026-11-16", "--mode", "send", "--no-live-check", "--no-llm"])
+
+
+def _fake_week(monkeypatch, safe):
+    import sys
+    import types
+    import pandas as pd
+    from usajobs_weekly import run
+    wk = pd.DataFrame({"usajobsControlNumber": ["a"], "positionTitle": ["A"]})
+    monkeypatch.setattr(run.data, "load_week", lambda week: wk)
+    monkeypatch.setattr(run.data, "load_history", lambda week: wk)
+    monkeypatch.setattr(run.sel, "test_postings", lambda w: pd.Series([False] * len(w)))
+    monkeypatch.setattr(run, "check_live", lambda keys, w, h: (w, {"safe_to_send": safe, "fetch_failed": 1, "postings": 1}))
+    monkeypatch.setattr(run, "build", lambda k, week, w, h, use_llm: {
+        "topic": k, "subject": "S", "body": "B", "count": 1, "edition": str(week)})
+    modes = []
+    fake = types.ModuleType("topic_mail")
+    fake.send = lambda topic, subject, body, edition, mode, preview_to: modes.append(mode) or {"action": "draft"}
+    monkeypatch.setitem(sys.modules, "topic_mail", fake)
+    return run, modes
+
+
+def test_held_send_saves_drafts_and_fails(monkeypatch, tmp_path, capsys):
+    """A send turned into drafts because the live check failed still saves the drafts, then exits 2 so the
+    scheduled run goes red and the notify job opens an issue."""
+    run, modes = _fake_week(monkeypatch, safe=False)
+    monkeypatch.chdir(tmp_path)
+    rc = run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--no-llm", "--out", str(tmp_path / "out")])
+    assert rc == 2 and modes == ["draft"]
+    assert "HELD" in capsys.readouterr().err
+    assert not (tmp_path / "posts").exists()
+
+
+def test_safe_send_and_drafts_stay_green(monkeypatch, tmp_path):
+    run, modes = _fake_week(monkeypatch, safe=False)
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "draft", "--no-llm", "--out", str(tmp_path / "out")]) == 0
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "dry-run", "--no-llm", "--out", str(tmp_path / "out")]) == 0
+    run, modes = _fake_week(monkeypatch, safe=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(run.posts, "was_sent", lambda r: False)
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--no-llm", "--out", str(tmp_path / "out")]) == 0
+    assert modes == ["send"]
