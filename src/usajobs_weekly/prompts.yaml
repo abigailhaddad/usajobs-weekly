@@ -169,6 +169,7 @@ prompts:
 #   The footer's words are topic-mail's (its text.yaml); render.py adds the line.
 #   topics: one entry per topic key, in the order they are built: the Buttondown tag (exactly) and the subject's start.
 text:
+  example_prefix: "[Example] "            # example drafts and test copies
   topics:
     senior-tech:
       tag: Senior tech jobs

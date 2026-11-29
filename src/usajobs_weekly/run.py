@@ -298,7 +298,7 @@ def main(argv=None) -> int:
         print(json.dumps({"topic": e["topic"], "count": e["count"], "file": str(a.out / f"{week}_{k}.md")}))
         if a.mode != "dry-run" and e["count"]:
             from topic_mail import send
-            subject = ("[Example] " if a.example else "") + e["subject"]
+            subject = (T["example_prefix"] if a.example else "") + e["subject"]
             edition = e["edition"] + ("-example" if a.example else "")
             r = send(e["topic"], subject[:250], e["body"], edition=edition, mode=a.mode,
                      preview_to=a.preview_to or None)
