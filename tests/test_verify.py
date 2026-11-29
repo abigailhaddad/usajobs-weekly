@@ -91,12 +91,12 @@ def _fake_week(monkeypatch, safe):
 
 
 def test_held_send_saves_drafts_and_fails(monkeypatch, tmp_path, capsys):
-    """A send turned into drafts because the live check failed still saves the drafts, then exits 2 so the
+    """A send turned into drafts because the live check failed still saves the drafts, then exits 3 so the
     scheduled run goes red and the notify job opens an issue."""
     run, modes = _fake_week(monkeypatch, safe=False)
     monkeypatch.chdir(tmp_path)
     rc = run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--no-llm", "--out", str(tmp_path / "out")])
-    assert rc == 2 and modes == ["draft"]
+    assert rc == 3 and modes == ["draft"]
     assert "HELD" in capsys.readouterr().err
     assert not (tmp_path / "posts").exists()
 

@@ -166,6 +166,7 @@ prompts:
     No adjectives of your own. If the announcement doesn't describe the duties, leave it empty. Never write
     about the announcement, passages or text themselves.
 # text: every word of the emails that code (not Claude) writes. {placeholders} are filled by run.py and render.py.
+#   The footer's words are topic-mail's (its text.yaml); render.py adds the line.
 #   topics: one entry per topic key, in the order they are built: the Buttondown tag (exactly) and the subject's start.
 text:
   topics:
@@ -207,5 +208,3 @@ text:
   plain_title: "In plain words: {plain}"
   not_live_checked: " (live page not checked)"
   agency_not_given: Agency not given
-  written_with_claude: "Written with Claude. "
-  footer: "[How this is made]({site}/{slug}/#how) · [Code]({repo})"

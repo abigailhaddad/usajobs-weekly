@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pandas as pd
 import yaml
+from topic_mail import footer, how_url
 
+from .methods import REPO
 from .select import grade
 
 TEXT = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text(encoding="utf-8"))["text"]   # every word code writes
@@ -46,14 +48,13 @@ def line(r, extra: str = "", note: str | None = None) -> str:
 
 
 def body(intro: str | None, sections: list[tuple[str, list[str]]], slug: str, claude: bool = False) -> str:
-    """The email body, ending in one line: TEXT["written_with_claude"] + the footer when the email has any
-    Claude-written or Claude-picked text, else just the footer. What code checks is on the methods page."""
-    from .methods import footer
+    """The email body, ending in one line: topic-mail's footer, with "Written with Claude." when the email has any
+    Claude-written or Claude-picked text (claude=True). What code checks is on the methods page."""
     out = [intro, ""] if intro else []
     for head, lines in sections:
         if lines:
             out += [f"## {head}", ""] + lines + [""]
-    out += [(TEXT["written_with_claude"] if claude else "") + footer(slug)]
+    out += [footer(how_url(slug), REPO, claude=claude)]
     return "\n".join(out)
 
 

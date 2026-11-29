@@ -17,7 +17,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import data, edits, posts, render, synth, verify
+from topic_mail import HELD_EXIT, posts
+
+from . import data, edits, render, synth, verify
 from . import select as sel
 
 T = render.TEXT                  # every word of the emails: the text: section of prompts.yaml
@@ -307,7 +309,7 @@ def main(argv=None) -> int:
     if held:
         print("HELD: the scheduled send was saved as drafts because the live check failed; failing the run",
               file=sys.stderr)
-        return 2
+        return HELD_EXIT
     return 0
 
 

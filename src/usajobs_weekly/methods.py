@@ -11,7 +11,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-SITE = "https://data-stories.abigailhaddad.com"
 REPO = "https://github.com/abigailhaddad/usajobs-weekly"   # the one place the repo URL is written
 CODE = REPO + "/blob/main/src/usajobs_weekly/"
 DATA = "- Data: [USAJobs postings, mirrored on Hugging Face](https://huggingface.co/datasets/abigailhaddad/usajobs-scraping)"
@@ -61,11 +60,6 @@ METHODS = {
         f"- Selection: the search terms and wording rules in [select.py]({CODE}select.py)",
         LIVE),
 }
-
-
-def footer(slug: str) -> str:
-    from .render import TEXT
-    return TEXT["footer"].format(site=SITE, slug=slug, repo=REPO)
 
 
 def text(slug: str) -> str:

@@ -1,6 +1,8 @@
 """The methods pages the hub shows must match the code's own description (methods.py)."""
 from pathlib import Path
 
+from topic_mail import checks, how_url
+
 from usajobs_weekly import methods, render
 from usajobs_weekly.run import TOPICS
 
@@ -16,17 +18,13 @@ def test_every_topic_has_a_committed_methods_file_matching_the_module():
 
 def test_email_ends_with_one_short_footer_line():
     b = render.body("Opening.", [("Jobs", ["- a job"])], "senior-tech", claude=True)
-    assert b.splitlines()[-1] == ("Written with Claude. [How this is made](https://data-stories.abigailhaddad.com/senior-tech/#how)"
-                                 " · [Code](https://github.com/abigailhaddad/usajobs-weekly)")
+    assert not checks.footer_problems(b, how_url("senior-tech"), methods.REPO, claude=True)   # no separate Claude line
     assert "past editions" not in b and "checked in code" not in b and "*" not in b.splitlines()[-2:][0]
-    assert b.count("Claude") == 1                                        # no separate Claude note line
 
 
 def test_code_only_footer_says_nothing_about_claude():
     b = render.body(None, [("Jobs", ["- a job"])], "spc")
-    assert b.splitlines()[-1] == ("[How this is made](https://data-stories.abigailhaddad.com/spc/#how)"
-                                 " · [Code](https://github.com/abigailhaddad/usajobs-weekly)")
-    assert "Claude" not in b
+    assert not checks.footer_problems(b, how_url("spc"), methods.REPO, claude=False)
 
 
 def _rule_literals() -> set[str]:
@@ -45,15 +43,14 @@ def _rule_literals() -> set[str]:
 
 
 def test_methods_pages_hard_code_nothing_that_drifts():
-    """No model id, dollar amount, number, or term copied from the rules files: the page links to them."""
+    """No model id, dollar amount, number (topic_mail.checks), or term copied from the rules files: the page links to
+    them."""
     import re
     literals = _rule_literals()
     for slug in TOPICS:
         md = methods.text(slug)
+        assert not checks.methods_problems(md), slug
         prose = re.sub(r"\]\([^)]*\)", "]", md)          # link targets aside
-        assert "claude-" not in md.lower(), slug
-        assert not re.search(r"\$\s?\d", prose), slug
-        assert not re.search(r"\d", prose), f"{slug}: a number belongs in the linked file, not the page"
         names = " ".join(" ".join(v.values()) for v in TOPICS.values()).lower()   # a topic's own name may appear
         hits = [x for x in literals if x.lower() in prose.lower() and x.lower() not in names]
         assert not hits, f"{slug}: copied from the rules: {hits}"
