@@ -188,7 +188,7 @@ def titles_part(wk: pd.DataFrame, use_llm: bool) -> Part:
         dropped = []
         for b in picks:
             r = d.iloc[b.n]
-            if live[r["usajobsControlNumber"]]["state"] in ("gone", "canceled", "title_changed"):
+            if live[r["usajobsControlNumber"]]["state"] in ("gone", "canceled", "title_changed", "fetch_failed"):
                 dropped.append(r["usajobsControlNumber"])
                 continue
             p = llm.plain_title(r["positionTitle"], synth.duties_section(r["text"]))

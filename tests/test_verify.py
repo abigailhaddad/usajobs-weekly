@@ -12,18 +12,18 @@ def page(cn):
 
 def test_open_posting_ok():
     r = verify.classify(200, page("881632000"),
-                        "Health Operation Support Team Health Service Administrator (O-6 Billet) Supervisory")
+                        "Health Operation Support Team Health Service Administrator (O-6 Billet) Supervisory", "881632000")
     assert r["state"] == "ok"
 
 
 def test_canceled_posting():
-    assert verify.classify(200, page("878146200"), "anything")["state"] == "canceled"
+    assert verify.classify(200, page("878146200"), "anything", "878146200")["state"] == "canceled"
 
 
 def test_closed_posting_is_still_ok():
     p = page("885083900")
     title = verify.OG_TITLE.search(p) or verify.OG_TITLE_ALT.search(p)
-    assert verify.classify(200, p, title.group(1))["state"] == "ok"
+    assert verify.classify(200, p, title.group(1), "885083900")["state"] == "ok"
 
 
 def test_gone_and_failed():
@@ -35,9 +35,36 @@ def test_gone_and_failed():
 def test_title_changed_ignores_case_and_punctuation():
     p = page("881632000")
     same = "HEALTH OPERATION SUPPORT TEAM HEALTH SERVICE ADMINISTRATOR O-6 BILLET SUPERVISORY"
-    assert verify.classify(200, p, same)["state"] == "ok"
-    r = verify.classify(200, p, "Program Analyst")
+    assert verify.classify(200, p, same, "881632000")["state"] == "ok"
+    r = verify.classify(200, p, "Program Analyst", "881632000")
     assert r["state"] == "title_changed" and r["live_title"].startswith("Health Operation")
+
+
+def test_only_a_real_announcement_page_counts_and_sets_the_title():
+    """A 200 that isn't this posting's announcement (maintenance page, bot challenge, another job's page) is not
+    verified: it never counts as ok, and its og:title never replaces the posting's title."""
+    challenge = ('<title>Just a moment...</title><meta property="og:title" content="USAJOBS maintenance" />'
+                 "Checking your browser before accessing usajobs.gov")
+    for p, cn in [(challenge, "881632000"), (page("881632000"), "885083900"),     # another posting's page
+                  (page("881632000").replace("USAJOBS - Job Announcement", "USAJOBS - Scheduled Maintenance"), "881632000")]:
+        r = verify.classify(200, p, "Program Analyst", cn)
+        assert r["state"] == "fetch_failed" and r["live_title"] is None and r["reason"] == "not an announcement page"
+    assert not verify.is_announcement(challenge, "881632000") and verify.is_announcement(page("881632000"), "881632000")
+
+
+def test_fetch_page_returns_nothing_for_a_page_that_is_not_the_announcement(monkeypatch):
+    import io
+    from usajobs_weekly import edits
+
+    class R(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    for body, want in [(page("881632000"), True), ("<title>Just a moment...</title>", False)]:
+        monkeypatch.setattr(edits.urllib.request, "urlopen", lambda req, timeout=30, b=body: R(b.encode()))
+        assert (edits.fetch_page("881632000") is not None) == want
 
 
 def test_summary_blocks_send_when_too_many_unchecked():

@@ -229,10 +229,14 @@ def page_text(raw: str) -> str:
 
 
 def fetch_page(cn: str) -> str | None:
+    """The live announcement's visible text, or None when it can't be fetched or the page isn't this posting's
+    announcement (a maintenance page or bot challenge would otherwise read as "the sentence is gone")."""
+    from .verify import is_announcement
     req = urllib.request.Request(f"https://www.usajobs.gov/job/{cn}", headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return page_text(r.read().decode("utf-8", errors="ignore"))
+            raw = r.read().decode("utf-8", errors="ignore")
     except Exception:
         return None
+    return page_text(raw) if is_announcement(raw, cn) else None
 
