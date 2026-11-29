@@ -107,6 +107,7 @@ def _fake_week(monkeypatch, safe):
     monkeypatch.setattr(run.data, "load_week", lambda week: wk)
     monkeypatch.setattr(run.data, "load_history", lambda week: wk)
     monkeypatch.setattr(run.sel, "test_postings", lambda w: pd.Series([False] * len(w)))
+    monkeypatch.setattr(run.data, "thin_days", lambda w, h, week: [])
     monkeypatch.setattr(run, "check_live", lambda keys, w, h: (w, {"safe_to_send": safe, "fetch_failed": 1, "postings": 1}))
     monkeypatch.setattr(run, "build", lambda k, week, w, h, use_llm: {
         "topic": k, "subject": "S", "body": "B", "count": 1, "edition": str(week)})
@@ -137,3 +138,59 @@ def test_safe_send_and_drafts_stay_green(monkeypatch, tmp_path):
     monkeypatch.setattr(run.posts, "was_sent", lambda r: False)
     assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--no-llm", "--out", str(tmp_path / "out")]) == 0
     assert modes == ["send"]
+
+
+# ── is the week's data complete? ───────────────────────────────────────────
+
+def _days(counts: dict) -> "pd.DataFrame":
+    import pandas as pd
+    return pd.DataFrame({"usajobsControlNumber": [f"{d}-{i}" for d, k in counts.items() for i in range(k)],
+                         "positionOpenDate": [str(d) for d, k in counts.items() for _ in range(k)]})
+
+
+def _normal(start, end, k=1000):
+    import datetime as dt
+    out, d = {}, start
+    while d < end:
+        out[d] = k if d.weekday() < 5 else 40
+        d += dt.timedelta(days=1)
+    return out
+
+
+def test_federal_holidays_match_opm_2026():
+    import datetime as dt
+    from usajobs_weekly import data
+    assert sorted(data.federal_holidays(2026)) == [dt.date(2026, m, d) for m, d in [
+        (1, 1), (1, 19), (2, 16), (5, 25), (6, 19), (7, 3), (9, 7), (10, 12), (11, 11), (11, 26), (12, 25)]]
+    assert dt.date(2027, 12, 31) in data.federal_holidays(2027)     # Jan 1, 2028 is a Saturday
+
+
+def test_a_thin_weekday_is_found_but_holidays_and_black_friday_are_not():
+    import datetime as dt
+    from usajobs_weekly import data
+    history = _days(_normal(dt.date(2026, 9, 1), dt.date(2026, 11, 9)))
+    week = dt.date(2026, 11, 9)
+    wk = _normal(week, week + dt.timedelta(days=7))
+    wk[dt.date(2026, 11, 11)] = 122          # Veterans Day: skipped
+    assert data.thin_days(_days(wk), history, week) == []
+    wk[dt.date(2026, 11, 12)] = 120          # a normal Thursday with 120: the mirror missed most of it
+    assert data.thin_days(_days(wk), history, week) == [
+        {"day": "2026-11-12", "weekday": "Thursday", "postings": 120, "trailing_median": 1000.0}]
+    tg = dt.date(2026, 11, 23)
+    wk = _normal(tg, tg + dt.timedelta(days=7))
+    wk[dt.date(2026, 11, 26)], wk[dt.date(2026, 11, 27)] = 1, 250     # Thanksgiving and the Friday after
+    assert data.thin_days(_days(wk), _days(_normal(dt.date(2026, 9, 1), tg)), tg) == []
+    wk[dt.date(2026, 11, 24)] = 0            # a weekday with nothing at all
+    assert [t["day"] for t in data.thin_days(_days(wk), _days(_normal(dt.date(2026, 9, 1), tg)), tg)] == ["2026-11-24"]
+
+
+def test_thin_week_holds_the_send(monkeypatch, tmp_path, capsys):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    monkeypatch.setattr(run.data, "thin_days", lambda w, h, week: [
+        {"day": "2026-11-18", "weekday": "Wednesday", "postings": 120, "trailing_median": 1100.0}])
+    monkeypatch.chdir(tmp_path)
+    rc = run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--no-llm", "--out", str(tmp_path / "out")])
+    err = capsys.readouterr().err
+    assert rc == 3 and modes == ["draft"]
+    assert "Wednesday 2026-11-18: 120 postings, trailing median 1,100" in err and "HELD" in err
+    assert (tmp_path / "out" / "2026-11-16_completeness.json").exists()

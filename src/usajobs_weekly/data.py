@@ -63,3 +63,62 @@ def load_history(week_start: dt.date, days: int = 365) -> pd.DataFrame:
     df = _read(urls, ["usajobsControlNumber", "positionOpenDate", "jobCategories"],
                f"left(positionOpenDate, 10) >= '{start}' AND left(positionOpenDate, 10) < '{week_start}'")
     return df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
+
+
+# ── Is the week's data complete? ──────────────────────────────────────────
+# A weekday the mirror only half-collected would go out as a normal week. Replayed on the 49 weeks Dec 15, 2025 –
+# Nov 16, 2026 (checked 2026-11-29): once federal holidays and the Friday after Thanksgiving (Nov 28, 2025: 248
+# postings, against about 730 that week) are skipped, the lowest weekday was 0.561 of its trailing median (Fri
+# Jan 2, 2026: 397 postings, median 707.5). Holidays run near zero (Veterans Day, Nov 11, 2026: 122 postings,
+# against about 1,100). The only weekdays THIN would have held were Dec 24 and 26, 2025 (42 and 16 postings),
+# when Executive Order 14371 closed agencies; a closure like that holds the send for a person to release.
+THIN = 0.4          # a checked weekday under this share of the trailing median holds the send
+TRAILING = 20       # checked weekdays before the week in that median
+
+
+def _nth(year: int, month: int, weekday: int, n: int) -> dt.date:
+    """The nth (1-based; -1 = last) given weekday (Mon=0) of a month."""
+    if n > 0:
+        d = dt.date(year, month, 1)
+        return d + dt.timedelta(days=(weekday - d.weekday()) % 7 + 7 * (n - 1))
+    d = dt.date(year + month // 12, month % 12 + 1, 1) - dt.timedelta(days=1)
+    return d - dt.timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def federal_holidays(year: int) -> set[dt.date]:
+    """5 U.S.C. 6103 holidays as observed (Saturday -> Friday, Sunday -> Monday). Inauguration Day is left out."""
+    fixed = [dt.date(year, 1, 1), dt.date(year, 6, 19), dt.date(year, 7, 4), dt.date(year, 11, 11),
+             dt.date(year, 12, 25)]
+    out = {d - dt.timedelta(days=1) if d.weekday() == 5 else d + dt.timedelta(days=1) if d.weekday() == 6 else d
+           for d in fixed}
+    out |= {_nth(year, 1, 0, 3), _nth(year, 2, 0, 3), _nth(year, 5, 0, -1), _nth(year, 9, 0, 1),
+            _nth(year, 10, 0, 2), _nth(year, 11, 3, 4)}
+    # Jan 1 of next year observed on Fri Dec 31 of this one
+    if dt.date(year + 1, 1, 1).weekday() == 5:
+        out.add(dt.date(year, 12, 31))
+    return out
+
+
+def checked_day(d: dt.date) -> bool:
+    """A weekday that isn't a federal holiday or the Friday after Thanksgiving."""
+    return d.weekday() < 5 and d not in federal_holidays(d.year) and d != _nth(d.year, 11, 3, 4) + dt.timedelta(days=1)
+
+
+def thin_days(wk: pd.DataFrame, history: pd.DataFrame, week_start: dt.date, frac: float = THIN,
+              n: int = TRAILING) -> list[dict]:
+    """Checked weekdays of the week with fewer than frac x the median postings of the n checked weekdays before it
+    (from history, by positionOpenDate). Empty when the week looks complete or there is too little history."""
+    def per_day(df):
+        return pd.to_datetime(df["positionOpenDate"].astype(str).str[:10], errors="coerce").dt.date.value_counts()
+    past, now = per_day(history), per_day(wk)
+    days = [week_start - dt.timedelta(days=i) for i in range(1, 400)]
+    prior = [int(past.get(d, 0)) for d in days if checked_day(d) and d >= min(past.index, default=week_start)][:n]
+    if len(prior) < n // 2:
+        return []
+    med = float(pd.Series(prior).median())
+    out = []
+    for d in (week_start + dt.timedelta(days=i) for i in range(7)):
+        k = int(now.get(d, 0))
+        if checked_day(d) and k < frac * med:
+            out.append({"day": d.isoformat(), "weekday": f"{d:%A}", "postings": k, "trailing_median": med})
+    return out

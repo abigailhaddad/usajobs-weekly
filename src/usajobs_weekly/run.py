@@ -367,6 +367,16 @@ def main(argv=None) -> int:
     history = data.load_history(week)
     a.out.mkdir(parents=True, exist_ok=True)
     held = False   # a held send saves drafts and then fails the run, so someone notices
+    thin = data.thin_days(wk, history, week)    # a weekday the mirror may not have finished collecting
+    (a.out / f"{week}_completeness.json").write_text(json.dumps({"thin_days": thin, "threshold": data.THIN}, indent=2))
+    if thin:
+        days = "; ".join(f"{t['weekday']} {t['day']}: {t['postings']:,} postings, trailing median {t['trailing_median']:,.0f}"
+                         for t in thin)
+        print(f"DATA LOOKS INCOMPLETE (under {data.THIN:.0%} of the trailing weekday median): {days}", file=sys.stderr)
+        if a.mode == "send":
+            print("NOT SENDING, saving drafts instead: check the mirror for those days, then send by hand", file=sys.stderr)
+            a.mode = "draft"
+            held = True
     if not a.no_live_check:
         wk, live = check_live(keys, wk, history)
         (a.out / f"{week}_live-check.json").write_text(json.dumps(live, indent=2))
@@ -393,8 +403,8 @@ def main(argv=None) -> int:
                 p = posts.write_post(Path("."), e["topic"], k, e["edition"], e["subject"], e["body"])
                 print(json.dumps({"post": str(p)}))
     if held:
-        print("HELD: the scheduled send was saved as drafts because the live check failed; failing the run",
-              file=sys.stderr)
+        print("HELD: the scheduled send was saved as drafts (live check failed or data looks incomplete; see above); "
+              "failing the run", file=sys.stderr)
         return HELD_EXIT
     return 0
 
