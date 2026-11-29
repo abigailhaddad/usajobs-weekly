@@ -29,8 +29,11 @@ def test_titles_topic_keeps_only_checked_picks(monkeypatch):
         return llm.PlainTitle(plain="IT security policy chief", quote="Leads policy and planning for enterprise IT security")
     monkeypatch.setattr(llm, "_parse", fake_parse)
     monkeypatch.setattr(run.verify, "check_all", lambda ps: {cn: {"state": "ok", "live_title": t} for cn, t in ps})
-    e = run.build("titles", run.dt.date(2026, 11, 16), week(), None, use_llm=True)
-    assert e["count"] == 1
+    # titles is a section of the oddities email; the other two sections are empty here
+    monkeypatch.setattr(run, "weird_part", lambda wk, h, use_llm: run.Part([(3, None, [])], head="W"))
+    monkeypatch.setattr(run, "edits_part", lambda wk, use_llm: run.Part([(3, "E", [])], head="E"))
+    e = run.build("usajobs-oddities", run.dt.date(2026, 11, 16), week(), None, use_llm=True)
+    assert e["count"] == 1 and e["topic"] == "USAJobs oddities"
     assert "In plain words: IT security policy chief" in e["body"] and "(internal code)" in e["body"]
     assert "Written with Claude" in e["body"]
 

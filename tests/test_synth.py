@@ -65,7 +65,8 @@ def test_style_failures():
 def test_synthesis_regenerates_once_then_drops_what_still_fails(monkeypatch):
     bad = llm.Synthesis(sentences=[llm.Sentence(text="There are 30 cybersecurity jobs.", mentions=[]),
                                    llm.Sentence(text="The Coast Guard is hiring a chief information security officer.",
-                                                mentions=[])])
+                                                mentions=[llm.Mention(posting=1, field="title",
+                                                                      words="chief information security officer")])])
     calls = []
 
     def fake(model_cls, system, user, effort, max_tokens=4000):
@@ -75,7 +76,7 @@ def test_synthesis_regenerates_once_then_drops_what_still_fails(monkeypatch):
     logged = []
     out = llm.synthesis("senior-tech", "digest", COUNTS, ROWS, WEEK_AGENCIES, log=logged.append)
     assert len(calls) == 2 and "numbers not in the counts: 30" in calls[1]
-    assert out == "The Coast Guard is hiring a chief information security officer."
+    assert out == llm.Opening(None, "The Coast Guard is hiring a chief information security officer.", 1)
     assert logged[-1]["dropped"][0]["sentence"] == "There are 30 cybersecurity jobs."
 
 
@@ -163,40 +164,6 @@ def test_a_category_count_must_be_that_category_s_own():
     assert check("There is 1 cybersecurity job, at the Coast Guard.") == []
 
 
-# ── one duty per senior tech job ───────────────────────────────────────────
-
-PAGE = ("Summary Leads the cloud team. Duties Help As a Cloud Engineer you will: Migrates 40 mainframe applications "
-        "to AWS GovCloud for the claims system. Performs other duties as assigned Requirements Help You must have "
-        "experience migrating applications to AWS GovCloud for the claims system. Benefits Help ...")
-
-
-def test_duty_must_be_whole_and_in_the_duties_section():
-    good = "Migrates 40 mainframe applications to AWS GovCloud for the claims system."
-    assert synth.duty_problem(good, PAGE) is None
-    assert synth.duty_problem("Migrates 40 mainframe applications to AWS GovCloud", PAGE) == "ends mid-sentence"
-    assert synth.duty_problem("applications to AWS GovCloud for the claims system.", PAGE) == "starts mid-sentence"
-    assert synth.duty_problem("experience migrating applications to AWS GovCloud for the claims system.", PAGE) \
-        == "not in the Duties section"   # it's in Requirements
-    assert synth.duty_problem("Migrates 40 mainframe apps to AWS GovCloud for the claims system.", PAGE) \
-        == "not word for word in the posting"
-    assert synth.duty_problem("Migrates 40 mainframe applications.", "no sections here") == "not word for word in the posting"
-    assert synth.as_posted("migrates 40 mainframe applications to aws govcloud for the claims system.", PAGE) == good
-
-
-def test_pick_duties_batches_and_maps_back(monkeypatch):
-    seen = []
-
-    def fake(model_cls, system, user, effort, max_tokens=4000):
-        seen.append(user)
-        n = user.count("Duties:")
-        return model_cls(picks=[{"posting": j, "quote": f"pick {j}"} for j in range(1, n + 1)] + [{"posting": 99, "quote": "x"}])
-    monkeypatch.setattr(llm, "_parse", fake)
-    items = [(f"T{i}", "" if i == 2 else f"duties {i}") for i in range(5)]
-    out = llm.pick_duties(items, batch=2)
-    assert len(seen) == 2 and "T2" not in "".join(seen)        # no Duties section: not sent
-    assert sorted(out) == [0, 1, 3, 4] and out[3] == "pick 1"
-
-
 def test_checks_found_too_strict_in_the_first_dry_run():
     assert check("Cybersecurity leads with 1 job, at the Coast Guard.") == []           # "leads" is a verb here
     assert check("One posting is in \"Fort Meade, Maryland\".") == []                    # quoted place
@@ -205,20 +172,25 @@ def test_checks_found_too_strict_in_the_first_dry_run():
     assert check("There is 1 cybersecurity job, plus some systems administration.") == []
 
 
-def test_duty_with_its_bullet_marker_is_shown_without_it():
-    page = "Duties Help Major duties: - Plans the R&D flight's research programs. - Other duties. Requirements Help You must"
-    assert synth.duty_problem("- Plans the R&D flight's research programs.", "x " + page) is None
-    assert synth.as_posted("- Plans the R&D flight's research programs.", "x " + page) == "Plans the R&D flight's research programs."
-
-
 def test_a_retry_that_passes_whole_is_used(monkeypatch):
-    drafts = iter([llm.Synthesis(sentences=[llm.Sentence(text="There are 30 jobs.", mentions=[]),
-                                            llm.Sentence(text="The Coast Guard is hiring.", mentions=[])]),
-                   llm.Synthesis(sentences=[llm.Sentence(text="The Coast Guard wants a chief information security officer.",
-                                                         mentions=[])])])
+    top = llm.Sentence(text="The Coast Guard wants a chief information security officer in Washington.",
+                       mentions=[llm.Mention(posting=1, field="title", words="chief information security officer"),
+                                 llm.Mention(posting=1, field="location", words="Washington")])
+    drafts = iter([llm.Synthesis(sentences=[llm.Sentence(text="There are 30 jobs.", mentions=[]), top]),
+                   llm.Synthesis(sentences=[llm.Sentence(text="Cybersecurity and systems work.", mentions=[]), top])])
     monkeypatch.setattr(llm, "_parse", lambda *a, **k: next(drafts))
-    assert llm.synthesis("senior-tech", "d", COUNTS, ROWS, WEEK_AGENCIES) == \
-        "The Coast Guard wants a chief information security officer."
+    assert llm.synthesis("senior-tech", "d", COUNTS, ROWS, WEEK_AGENCIES) == llm.Opening(
+        "Cybersecurity and systems work.", top.text, 1)
+
+
+def test_top_item_must_name_one_posting(monkeypatch):
+    two = llm.Sentence(text="The Coast Guard wants a chief information security officer.",
+                       mentions=[llm.Mention(posting=1, field="title", words="chief information security officer"),
+                                 llm.Mention(posting=2, field="agency", words="Defense Information Systems Agency")])
+    assert llm.top_problems(two) and llm.top_problems(llm.Sentence(text="x", mentions=[]))
+    lead = llm.Sentence(text="Cybersecurity and systems work.", mentions=[])
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.Synthesis(sentences=[lead, two]))
+    assert llm.synthesis("senior-tech", "d", COUNTS, ROWS, WEEK_AGENCIES) == llm.Opening(lead.text, None, None)
 
 
 def test_number_heavy_draft_is_rewritten_then_dropped(monkeypatch):
@@ -228,7 +200,7 @@ def test_number_heavy_draft_is_rewritten_then_dropped(monkeypatch):
     monkeypatch.setattr(llm, "check_sentence", lambda *a, **k: [])
     seq = iter([heavy, light])
     monkeypatch.setattr(llm, "_parse", lambda *a, **k: next(seq))
-    assert llm.synthesis("senior-tech", "", "19 14", [], set()) == "Cybersecurity jobs lead the list."
+    assert llm.synthesis("senior-tech", "", "19 14", [], set()) == llm.Opening("Cybersecurity jobs lead the list.", None, None)
     seq2 = iter([heavy, heavy])
     monkeypatch.setattr(llm, "_parse", lambda *a, **k: next(seq2))
     assert llm.synthesis("senior-tech", "", "19 14", [], set()) is None
@@ -245,29 +217,27 @@ def test_gendered_pronoun_outside_quotes_is_rejected():
     assert not llm.GENDERED.search("the person in the job performs other duties; the shelter")
 
 
-def test_openings_are_a_short_lead_and_short_bullets(monkeypatch):
+def test_openings_are_a_short_lead_and_a_short_top_item(monkeypatch):
     from usajobs_weekly import llm
     long_lead = "The work spans " + "cybersecurity, data, " * 10 + "and more."
     assert llm.length_problems(long_lead, 0)
-    assert llm.length_problems("A data scientist at SHAPE in Brussels will lead \"robotics, autonomy, and AI programs\".", 1) == []
-    assert llm.length_problems("One job; another job.", 1) == ["semicolon: one job per bullet"]
-    assert llm.as_bullets(["Lead.", "One.", "Two."]) == "Lead.\n\n- One.\n- Two."
-    assert llm.as_bullets(["Lead only."]) == "Lead only."
+    assert llm.length_problems("A data scientist at SHAPE in Brussels will lead robotics and AI programs.", 1) == []
+    assert llm.length_problems("One job; another job.", 1) == ["semicolon: one job per sentence"]
+
+
+def test_no_quotation_marks_in_an_opening_or_a_note(monkeypatch):
+    """The user's rule: no quotes in an email's lead or list lines; plain words instead."""
+    for t in ['A data scientist will lead "robotics, autonomy, and AI programs".', "It says “lead the team”."]:
+        assert "quotation marks: say it in plain words" in llm.length_problems(t, 1)
+    text = "Duties Help Operates the forklift in the magazine. Requirements Help"
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.ItemNote(note='Drives a "forklift".',
+                                                                      quote="Operates the forklift in the magazine."))
+    assert llm.item_note("Forklift Operator", "Army", text) is None
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.ItemNote(note="Drives a forklift in an ammunition store.",
+                                                                      quote="Operates the forklift in the magazine."))
+    assert llm.item_note("Forklift Operator", "Army", text) == "Drives a forklift in an ammunition store."
 
 
 def test_length_caps():
     from usajobs_weekly import run, synth
     assert synth.SHOW == 5 and not hasattr(run, "DUTY_MAX")   # every senior tech job gets a duty quote
-
-
-def test_pick_duties_asks_again_for_skipped_postings(monkeypatch):
-    from usajobs_weekly import llm
-    calls = []
-    def fake(model, system, user, **k):
-        calls.append(user)
-        if len(calls) == 1:   # the batch skips the second posting
-            return llm.DutyPicks(picks=[llm.DutyPick(posting=1, quote="Leads the team.")])
-        return llm.DutyPicks(picks=[llm.DutyPick(posting=1, quote="Runs the network.")])
-    monkeypatch.setattr(llm, "_parse", fake)
-    out = llm.pick_duties([("A", "Leads the team."), ("B", "Runs the network.")])
-    assert out == {0: "Leads the team.", 1: "Runs the network."} and len(calls) == 2

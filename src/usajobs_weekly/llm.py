@@ -1,7 +1,7 @@
 """Where an LLM helps, each with a check in code before anything it writes is used.
 
 1. Schedule Policy/Career verdicts (classify_spc; run.py now decides these by rule and doesn't call it).
-2. Opening sentences per topic (synthesis): 2-4 sentences on what the jobs are. Every sentence is checked
+2. Opening per topic (synthesis): a short lead and one top item. Every sentence is checked
    in code: numbers must be counts synth.py computed (category counts come from classify's per-posting
    labels, counted in code); every title, agency or place named must be found in the postings; every
    quote must be word for word from a posting; no prose about its own inputs, no hype words, no advice,
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import yaml
 
@@ -127,45 +127,6 @@ def classify(postings: str, kinds: list[str], what: str) -> dict[int, str]:
 
 
 CLASSIFY_SYSTEM = P["classify"]
-
-
-# ── One duty per senior tech job ──────────────────────────────────────────
-
-class DutyPick(BaseModel):
-    posting: int
-    quote: str
-
-
-class DutyPicks(BaseModel):
-    picks: list[DutyPick]
-
-
-DUTY_SYSTEM = P["duty"]
-
-
-MUST_PICK = P["duty_must_pick"]
-
-
-def pick_duties(items: list[tuple[str, str]], batch: int = 15) -> dict[int, str]:
-    """items: (title, Duties section). {index into items: Claude's pick}, unchecked (synth.duty_problem checks
-    each). Postings with no Duties section are skipped."""
-    out = {}
-    duties = [d for _, d in items]
-    todo = [i for i, d in enumerate(duties) if d]
-    for k in range(0, len(todo), batch):
-        part = todo[k:k + batch]
-        user = "\n\n".join(f"[{j + 1}] {items[i][0]}\nDuties: {duties[i][:6000]}" for j, i in enumerate(part))
-        r = _parse(DutyPicks, DUTY_SYSTEM, user, effort="low", max_tokens=6000)
-        for p in r.picks:
-            if 1 <= p.posting <= len(part) and part[p.posting - 1] not in out:
-                out[part[p.posting - 1]] = p.quote.strip()
-    # A batch sometimes leaves a posting out; ask again for each one on its own.
-    for i in [i for i in todo if i not in out]:
-        r = _parse(DutyPicks, DUTY_SYSTEM + MUST_PICK, f"[1] {items[i][0]}\nDuties: {duties[i][:6000]}",
-                   effort="low", max_tokens=1500)
-        if r.picks:
-            out[i] = r.picks[0].quote.strip()
-    return out
 
 
 # ── Opening sentences ─────────────────────────────────────────────────────
@@ -359,58 +320,75 @@ def check_sentence(s: Sentence, rows: list[dict], counts: str, agencies_in_week:
     return problems
 
 
-LEAD_MAX, BULLET_MAX, QUOTE_MAX = 22, 32, 14   # words; a little slack over what the prompt asks
+LEAD_MAX, BULLET_MAX = 22, 32   # words; a little slack over what the prompt asks
 
 
 def length_problems(t: str, i: int) -> list[str]:
-    """The user found paragraphs a wall of text: a short lead, then short bullets."""
+    """The user found paragraphs a wall of text: a short lead, then a short top item."""
     out, n = [], len(t.split())
     limit = LEAD_MAX if i == 0 else BULLET_MAX
     if n > limit:
-        out.append(f"too long for a {'lead line' if i == 0 else 'bullet'} ({n} words; at most {limit})")
-    for q in QUOTED.findall(t):
-        if len(q.split()) > QUOTE_MAX:
-            out.append(f"quote too long ({len(q.split())} words; at most {QUOTE_MAX})")
-    if ";" in QUOTED.sub("", t):
-        out.append("semicolon: one job per bullet")
+        out.append(f"too long for a {'lead line' if i == 0 else 'top item'} ({n} words; at most {limit})")
+    if QUOTE_MARK.search(t):     # the user's rule: no quotes in an email's lead or list lines, plain words instead
+        out.append("quotation marks: say it in plain words")
+    if ";" in t:
+        out.append("semicolon: one job per sentence")
     return out
 
 
-def as_bullets(sentences: list[str]) -> str:
-    """Lead line, blank line, then one Markdown bullet per remaining sentence."""
-    lead, rest = sentences[0], sentences[1:]
-    return lead + ("\n\n" + "\n".join(f"- {x}" for x in rest) if rest else "")
+QUOTE_MARK = re.compile(r"[\"“”]")
+
+
+class Opening(NamedTuple):
+    """What synthesis returns: the lead line, the top item's sentence, and the top item's posting (its digest
+    number, from 1). Any part may be None when it failed the checks."""
+    lead: str | None
+    top: str | None
+    top_posting: int | None
+
+
+def top_problems(s: Sentence) -> list[str]:
+    """The top item is about one posting: it needs a mention, and every mention names that posting."""
+    ps = {m.posting for m in s.mentions}
+    return [] if len(ps) == 1 else ["top item must name exactly one posting in its mentions"]
 
 
 def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_week: set[str],
-              extra_quotes: tuple[str, ...] = (), log=None) -> str | None:
-    """2-4 sentences on what this topic's jobs are, every sentence checked in code. A draft with any failing
-    sentence is regenerated once with the problems listed; failing sentences of the final draft are dropped
+              extra_quotes: tuple[str, ...] = (), log=None) -> Opening | None:
+    """A lead line and one top item (a sentence about one posting), every sentence checked in code. A draft with any
+    failing sentence is regenerated once with the problems listed; failing sentences of the final draft are dropped
     (and logged). None if nothing passes."""
     user = f"Section: {key}\n\nCounts:\n{counts}\n\nPostings:\n{digest}"
     best, report = None, []
     for attempt in (1, 2):
         r = _parse(Synthesis, SYNTH_SYSTEM.format(guide=GUIDES[key], voice=VOICES[key]), user, effort="medium", max_tokens=4000)
-        checked = [(s, check_sentence(s, rows, counts, agencies_in_week, extra_quotes) + length_problems(s.text, i))
-                   for i, s in enumerate(r.sentences[:4])]
-        ok = [s.text.strip() for s, p in checked if not p]
+        sents = r.sentences[:2]
+        checked = [(s, check_sentence(s, rows, counts, agencies_in_week, extra_quotes) + length_problems(s.text, i)
+                    + (top_problems(s) if i == 1 else [])) for i, s in enumerate(sents)]
+        ok = {i: s for i, (s, p) in enumerate(checked) if not p}
         bad = [{"sentence": s.text, "problems": p} for s, p in checked if p]
-        n_nums = len(NUMBER_TOKENS.findall(" ".join(ok)))
+        if len(sents) < 2:
+            bad.append({"sentence": "(none)", "problems": ["write two sentences: the lead, then the top item"]})
+        n_nums = len(NUMBER_TOKENS.findall(" ".join(s.text for s in ok.values())))
         if n_nums > MAX_NUMBERS:     # the user asked for fewer numbers: more than one sends the draft back
-            bad.append({"sentence": " ".join(ok), "problems": [f"{n_nums} numbers; use at most {MAX_NUMBERS}"]})
-            ok = []                  # a number-heavy draft is never used, even in part
-        report.append({"topic": key, "attempt": attempt, "kept": ok, "dropped": bad})
-        if not bad:          # a draft that passes whole is used whole (it was written as one paragraph)
-            best = ok
-            break
+            bad.append({"sentence": " ".join(s.text for s in ok.values()),
+                        "problems": [f"{n_nums} numbers; use at most {MAX_NUMBERS}"]})
+            ok = {}                  # a number-heavy draft is never used, even in part
+        report.append({"topic": key, "attempt": attempt, "kept": [s.text for s in ok.values()], "dropped": bad})
         if best is None or len(ok) > len(best):
             best = ok
+        if not bad:
+            break
         user += ("\n\nAn earlier draft had sentences that failed these checks; write it again without them:\n"
                  + "\n".join(f"- {b['sentence']} ({'; '.join(b['problems'])})" for b in bad))
     if log:
         for x in report:
             log(x)
-    return as_bullets(best) if best else None
+    if not best:
+        return None
+    top = best.get(1)
+    return Opening(best[0].text.strip() if 0 in best else None, top.text.strip() if top else None,
+                   top.mentions[0].posting if top else None)
 
 
 class ItemNote(BaseModel):
@@ -418,13 +396,14 @@ class ItemNote(BaseModel):
     quote: str
 
 
-NOTE_SYSTEM = P["weird_note"]
+NOTE_SYSTEM = P["job_note"]
 
 
 def item_note(title: str, agency: str, text: str) -> str | None:
     n = _parse(ItemNote, NOTE_SYSTEM, f"Title: {title}\nAgency: {agency}\n\nAnnouncement:\n{text[:12000]}",
                effort="low", max_tokens=1500)
-    return n.note.strip() if quote_in(n.quote, text) and not META.search(n.note) else None
+    ok = quote_in(n.quote, text) and not META.search(n.note) and not QUOTE_MARK.search(n.note)
+    return n.note.strip() if ok else None
 
 
 # ── Worst job titles ──────────────────────────────────────────────────────

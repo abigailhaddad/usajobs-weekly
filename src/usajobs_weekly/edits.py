@@ -190,19 +190,22 @@ def hits(wk: pd.DataFrame) -> pd.DataFrame:
 
 
 def candidates(wk: pd.DataFrame, h: pd.DataFrame, n: int = 10) -> pd.DataFrame:
-    """The n postings with the most distinct errors found by the screen (ties: more kinds first)."""
+    """The n postings with the most distinct errors found by the screen (ties: more kinds first). The same job posted
+    more than once is folded into one slot by select.collapse, as every other topic does (`copies` counts them)."""
+    from .select import collapse
     live = set(wk.loc[~wk["positionOpeningStatus"].eq("Job canceled"), "usajobsControlNumber"]) \
         if "positionOpeningStatus" in wk else set(wk["usajobsControlNumber"])
     found = h[h["usajobsControlNumber"].isin(live)].drop_duplicates(["usajobsControlNumber", "match"])
     score = found.groupby("usajobsControlNumber").agg(errors=("match", "size"), kinds=("kind", "nunique"))
-    top = score.sort_values(["errors", "kinds"], ascending=False).head(n)
-    return wk.merge(top, left_on="usajobsControlNumber", right_index=True).sort_values(
-        ["errors", "kinds"], ascending=False)
+    ranked = wk.merge(score, left_on="usajobsControlNumber", right_index=True).sort_values(
+        ["errors", "kinds"], ascending=False, kind="stable")
+    return collapse(ranked).head(n)
 
 
 def template_errors(wk: pd.DataFrame, h: pd.DataFrame, n: int = 3) -> pd.DataFrame:
     """The n errors in the most postings this week, with how many agencies they span."""
-    t = h[h["template"]].merge(wk[["usajobsControlNumber", "hiringAgencyName"]], on="usajobsControlNumber")
+    # astype: with no hits the column is an empty object column, which pandas would read as a column list
+    t = h[h["template"].astype(bool)].merge(wk[["usajobsControlNumber", "hiringAgencyName"]], on="usajobsControlNumber")
     if t.empty:
         return pd.DataFrame(columns=["match", "kind", "postings", "agencies", "example"])
     g = t.groupby(["match", "kind"]).agg(postings=("usajobsControlNumber", "nunique"),

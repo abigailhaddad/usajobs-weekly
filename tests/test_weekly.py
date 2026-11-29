@@ -24,13 +24,25 @@ def frame(*rows):
 # ── senior tech ────────────────────────────────────────────────────────────
 
 def test_senior_tech_edges():
-    df = frame(post(1, series=("2210",), lo="14", hi="15"),          # range reaching 15 counts
+    df = frame(post(1, series=("2210",), lo="15", hi="15"),          # GS-15: in
                post(2, series=("2210",), lo="13", hi="14"),          # tops out at 14: out (GS-15 and up)
                post(3, series=("0343",), lo="15", hi="15"),          # not a tech series
                post(4, series=("0343", "1560"), plan="ES", lo="00", hi="00"),  # any tech series, senior plan
-               post(5, series=("1550",), plan="QQ", lo="04", hi="04"))         # plan not in the crosswalk: out
+               post(5, series=("1550",), plan="QQ", lo="04", hi="04"),         # plan not in the crosswalk: out
+               post(6, series=("2210",), lo="14", hi="15"),          # starts at 14: out (both ends must be GS-15)
+               post(7, series=("2210",), lo="7", hi="15"))           # a GS-7–15 career ladder: out
     assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["1", "4"]
     assert sel.unknown_pay(df) == ["QQ-4"]
+
+
+def test_senior_tech_starting_band_by_the_crosswalk():
+    # NIST ZP-4 is GS-13 to 14 (low end 13): a ZP 4–5 posting starts below GS-15 (893478900, Nov 2026)
+    df = frame(post(1, series=("1550",), plan="ZP", lo="4", hi="5", agency="National Institute of Standards and Technology"),
+               post(2, series=("1550",), plan="ZP", lo="5", hi="5", agency="National Institute of Standards and Technology"))
+    assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["2"]
+    # Blink keeps reading the top grade (GS-14 and up by its top grade, unchanged)
+    df = frame(post(1, lo="12", hi="14", close="2026-11-17"))
+    assert list(sel.short_window(df)["usajobsControlNumber"]) == ["1"]
 
 
 def test_pay_crosswalk_real_mappings():
@@ -200,8 +212,10 @@ def test_numbers_reads_commas_and_decimals():
 def test_lines_link_the_posting_and_escape_markdown():
     r = post(893638600, title="IT Specialist (INFOSEC) *Direct Hire*", lo="14", hi="15")
     s = render.line(r, " — open 2 days")
-    assert s.startswith("- [IT Specialist (INFOSEC) \\*Direct Hire\\*](https://www.usajobs.gov/job/893638600)")
-    assert "GS-14–15 — open 2 days" in s
+    # the title is plain text; only the control number is a link (never a whole title in blue)
+    assert s == ("- IT Specialist (INFOSEC) \\*Direct Hire\\*, Agency A, GS-14–15 — open 2 days · "
+                 "[893638600](https://www.usajobs.gov/job/893638600)")
+    assert "[IT Specialist" not in s
 
 
 def test_week_label_across_months():
@@ -260,7 +274,7 @@ def test_expire_before_open_is_unknown_not_negative():
 def test_cancelled_postings_excluded_from_every_topic():
     import pandas as pd
     from usajobs_weekly import select as sel
-    base = {"jobCategories": '[{"series": "2210"}]', "payScale": "GS", "maximumGrade": "15",
+    base = {"jobCategories": '[{"series": "2210"}]', "payScale": "GS", "minimumGrade": "15", "maximumGrade": "15",
             "positionOpenDate": "2026-11-16", "positionCloseDate": "2026-11-17", "positionExpireDate": "2026-11-17",
             "positionTitle": "IT Specialist",
             "text": "As a condition of employment for accepting this position, you will be serving in a position in "

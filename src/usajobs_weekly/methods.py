@@ -28,7 +28,7 @@ METHODS = {
         "Senior federal tech job postings opened on USAJobs each week.",
         DATA,
         f"- Selection: grade, series and pay rules in [select.py]({CODE}select.py), other pay plans by [pay_equivalents.yaml]({CODE}pay_equivalents.yaml)",
-        f"- Claude: picks one duty per job and writes the opening ({PROMPTS})",
+        f"- Claude: writes one plain line per job on what it does, and the opening ({PROMPTS})",
         CLAUDE_CHECKS, LIVE),
     "short": _page(
         "Higher-grade federal job postings on USAJobs that were open for applications only briefly.",
@@ -36,23 +36,15 @@ METHODS = {
         f"- Selection: window and grade rules in [select.py]({CODE}select.py), other pay plans by [pay_equivalents.yaml]({CODE}pay_equivalents.yaml)",
         f"- Claude: writes the opening ({PROMPTS})",
         CLAUDE_CHECKS, LIVE),
-    "weird": _page(
-        "Federal job postings on USAJobs in occupations that are rarely posted.",
+    "usajobs-oddities": _page(
+        "Oddities from the week's federal job postings on USAJobs, in three sections: rarely posted occupations, "
+        "the least plain-language titles, and the postings with the most copyediting errors.",
         DATA,
-        f"- Selection: rare-series rule in [select.py]({CODE}select.py)",
-        f"- Claude: writes the opening and one line per job ({PROMPTS})",
-        CLAUDE_CHECKS, LIVE),
-    "edits": _page(
-        "The week's federal job postings on USAJobs with the most copyediting errors.",
-        DATA,
-        f"- Screen: the code error screen that ranks postings, in [edits.py]({CODE}edits.py)",
-        f"- Claude: copyedits the top postings and writes the opening ({PROMPTS})",
-        CLAUDE_CHECKS, LIVE),
-    "titles": _page(
-        "The week's least plain-language federal job titles on USAJobs, each with a plainer version.",
-        DATA,
-        f"- Selection: the week's distinct titles, in [titles.py]({CODE}titles.py)",
-        f"- Claude: picks the least plain titles and writes a plain title from each job's duties ({PROMPTS})",
+        f"- Rare occupations: the rare-series rule in [select.py]({CODE}select.py)",
+        f"- Plain-language titles: the week's distinct titles, in [titles.py]({CODE}titles.py)",
+        f"- Copyediting errors: the code error screen that ranks postings, in [edits.py]({CODE}edits.py)",
+        f"- Claude: writes each section's opening and one line per weird job, picks the least plain titles and writes "
+        f"a plain title from each job's duties, and copyedits the top-ranked postings ({PROMPTS})",
         CLAUDE_CHECKS, LIVE),
     "spc": _page(
         "Federal job postings on USAJobs placed in Schedule Policy/Career. No AI is used.",

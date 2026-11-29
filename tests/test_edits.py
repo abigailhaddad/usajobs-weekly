@@ -8,11 +8,12 @@ FILLER = ("The applicant must provide information about the position and the gov
 
 
 def week(texts: dict) -> pd.DataFrame:
-    rows = [{"usajobsControlNumber": str(i), "hiringAgencyName": "Agency A", "positionTitle": "Job", "text": FILLER * 3}
-            for i in range(40)]  # enough postings that ordinary words count as common
+    grade = {"payScale": "GS", "minimumGrade": "12", "maximumGrade": "12"}
+    rows = [{"usajobsControlNumber": str(i), "hiringAgencyName": "Agency A", "positionTitle": f"Job {i}",
+             "text": FILLER * 3, **grade} for i in range(40)]  # enough postings that ordinary words count as common
     for cn, t in texts.items():
-        rows.append({"usajobsControlNumber": cn, "hiringAgencyName": "Agency B", "positionTitle": "Job",
-                     "text": FILLER + t + " end of text."})
+        rows.append({"usajobsControlNumber": cn, "hiringAgencyName": "Agency B", "positionTitle": f"Job {cn}",
+                     "text": FILLER + t + " end of text.", **grade})
     return pd.DataFrame(rows)
 
 
@@ -55,6 +56,16 @@ def test_template_errors_are_separate():
     c = edits.candidates(wk, h)
     assert set(c["usajobsControlNumber"]) == {"t1", "t2", "t3", "own"}  # copied errors count like any other
     assert edits.template_errors(wk, h).iloc[0]["postings"] == 3
+
+
+def test_the_same_job_posted_twice_takes_one_slot():
+    """Worst-edited folds identical postings (select.collapse), like every other topic: two copies of one job
+    used to fill two of the top slots."""
+    wk = week({"a1": "Submit the the resume and the informaton.", "a2": "Submit the the resume and the informaton.",
+               "b": "See the position.Please apply."})
+    wk.loc[wk["usajobsControlNumber"] == "a2", "positionTitle"] = "JOB A1 "   # same job: title case and spacing aside
+    c = edits.candidates(wk, edits.hits(wk), n=2)
+    assert c["usajobsControlNumber"].tolist() == ["a1", "b"] and c["copies"].tolist() == [2, 1]
 
 
 def test_last_word_skipped_as_possibly_cut_off():

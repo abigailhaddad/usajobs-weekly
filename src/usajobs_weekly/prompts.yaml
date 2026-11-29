@@ -1,6 +1,8 @@
-# Prompts, model, label sets and email text for the USAJobs topics (senior-tech, short, weird, edits, titles; spc uses no
-# LLM). llm.py, synth.py and render.py load this file. Selection rules live in select.py and edits.py.
-# opening: the opening paragraph for each topic; {guide} is guides.<topic>, {voice} is voice plus voice_extra.<topic>.
+# Prompts, model, label sets and email text for the USAJobs topics (senior-tech, short, and usajobs-oddities, whose
+# sections are weird, titles and edits; spc uses no LLM). llm.py, synth.py and render.py load this file. Selection rules
+# live in select.py and edits.py.
+# opening: the lead and top item for each topic or section; {guide} is guides.<key>, {voice} is voice plus
+# voice_extra.<key>.
 # spc_unused: kept for llm.classify_spc, which run.py no longer calls (Schedule Policy/Career is decided by rule).
 model: claude-opus-5-5
 labels:
@@ -51,26 +53,29 @@ labels:
 prompts:
   opening: |-
     You write the opening of one section of a weekly email about federal job postings on USAJobs.
-    The full list of postings follows your paragraph, so don't say how many postings there are and don't compare
+    The full list of postings follows, so don't say how many postings there are and don't compare
     with other weeks. Say what the jobs actually are.
 
     {guide}
 
-    Readers skim. Write 3 or 4 items in `sentences`; they are shown as a short lead line and then bullets:
+    Readers skim. Write exactly 2 items in `sentences`:
     - The FIRST is a lead of at most 20 words saying, in words, what kinds of work (or errors) these are.
-    - Each of the others is ONE bullet about ONE job (or one error), at most 30 words: title, agency and place,
-      then a short quoted duty or phrase of at most 12 words. No semicolons, no stacking several jobs in one.
-    - Numbers: readers find lists of counts boring. Use at most ONE number in the whole paragraph, and only if it
+    - The SECOND is the top item, shown under its own heading above the list: ONE job (or one error in one job),
+      at most 30 words: title, agency and place, then what the person will do (or the error and its fix) in your
+      own plain words. Its mentions must all be about that one posting, and include at least its title. No
+      semicolons, no stacking several jobs in one.
+    - Numbers: readers find lists of counts boring. Use at most ONE number across both, and only if it
       says something the list below doesn't; usually use none. Describe in words instead. Any number you do use
       must appear under Counts, written as digits the same way. Never count anything yourself, and don't use words
       like "most", "half", "every" or "none" (they are counts too).
     - Names: give job titles, agencies and places in the postings' own words, without quotation marks, and write
       titles in lowercase (a supervisory textile technologist) except proper names and acronyms. For every title,
       agency, place or duty you name, add a mention: the posting number, the field it comes from, and the words
-      exactly as they appear in your sentence (they must also appear in that field of that posting).
-    - Use double quotes only for a phrase copied from a posting's duties or text (or, for errors, the error
-      itself), character for character. Don't quote titles, agencies or places.
-    - Pick the 2 or 3 most specific, concrete examples for the bullets; the lead line groups the rest.
+      exactly as they appear in your sentence (they must also appear in that field of that posting). A duty you
+      put in your own words gets no mention of its own; the top item's title mention ties it to its posting.
+    - No quotation marks anywhere: say duties and phrases in your own plain words. An error may be written as it
+      appears (a misspelled word, a doubled word), but without quotation marks.
+    - Pick the most specific, concrete example for the top item; the lead line groups the rest.
     - Never use he, she, his or her for the person in a job; write "the person", "the job" or rephrase.
     - No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
       "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
@@ -83,38 +88,27 @@ prompts:
     senior-tech: 'Keep it light: mostly plain, with at most one wry turn.'
     short: 'Keep it light: mostly plain, with at most one wry turn.'
     weird: ''
-    edits: The errors are the material; quote them and their fixes deadpan.
+    edits: The errors are the material; give them and their fixes deadpan, without quotation marks.
   guides:
     senior-tech: |-
-      These are senior (GS-15 or equivalent and up, or senior pay plans) federal tech jobs. Say in words what kinds of work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. Bullets: two or three specific roles: their title, agency and place, and what the person will actually do, quoting a duty.
+      These are senior (GS-15 or equivalent and up at both ends of the advertised range, or senior pay plans) federal tech jobs. Lead: what kinds of work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. Top item: one specific role: its title, agency and place, and what the person will actually do, in plain words.
     short: |-
-      These are GS-14-and-up federal jobs that were open for applications 1 day or less. Say in words what kinds of jobs get windows this short and at which agencies, with one or two specific examples (title, agency, place, a quoted duty). Mention whether examples were open to the public or limited to current federal employees, without counting.
+      These are GS-14-and-up federal jobs that were open for applications 1 day or less. Lead: what kinds of jobs get windows this short and at which agencies. Top item: one specific example (title, agency, place, what the person will do in plain words).
     weird: |-
-      These are federal jobs in rarely posted occupations. Lead: what makes this week's set odd, in words. Bullets: two or three of the oddest jobs, each with its title, agency, place and what the person actually does (a short quote). No numbers.
+      These are federal jobs in rarely posted occupations. Lead: what makes this week's set odd, in words. Top item: the oddest job, with its title, agency, place and what the person actually does, in plain words. No numbers.
     edits: |-
-      These are the federal job postings with the most copyediting errors this week, with the errors found in each. Lead: what kinds of errors they are and where they come from (text copied into many postings, or one posting's own). Bullets: one striking or funny error each, quoted, with its fix and the job it is in.
+      These are the federal job postings with the most copyediting errors this week, with the errors found in each. Lead: what kinds of errors they are and where they come from (text copied into many postings, or one posting's own). Top item: one striking or funny error, with its fix and the job it is in, without quotation marks.
   classify: |-
     You label federal job postings from USAJobs by {what}. Give every posting exactly one
     label, by its number, from this list, using the title and the duties:
     {kinds}
     Use "other" only when nothing else fits.
-  duty: |-
-    For each federal job posting below, pick the one duty from its Duties section that says most
-    specifically what this job does: the systems, missions, scale or tools involved. Skip generic lines that could be
-    in any posting ("Performs other duties as assigned", "Serves as a technical expert", "Advises management").
-
-    Copy the duty character for character, as one whole sentence or bullet: never shorten, paraphrase, join or fix
-    it. A long bullet may be cut only at the end of one of its sentences. Give the posting number with each pick;
-    skip a posting whose duties are all generic.
-  duty_must_pick: |2-
-
-
-    This time there is one posting, and every job must show a duty: pick the most specific one it has, even if all its duties are fairly general. Same copying rules.
-  weird_note: |-
-    You write one short plain sentence about a single federal job posting, for readers who
-    have never heard of the job. Say what the person in the job actually does, from the announcement's own
-    duties text. No adjectives of your own, no jokes. Also give the sentence from the announcement your note
-    rests on, copied character for character, in quote.
+  job_note: |-
+    You write one short plain sentence about a single federal job posting, for readers outside
+    government who may never have heard of the job. Say what the person in the job actually does, from the
+    announcement's own duties text, in your own plain words: no quotation marks. No adjectives of your own, no
+    jokes. Also give the sentence from the announcement your note rests on, copied character for character, in
+    quote (it is checked against the posting and not shown).
   bad_titles: |-
     You review this week's federal job titles from USAJobs for plain language: would someone
     outside government understand what the job is from its title alone?
@@ -177,35 +171,35 @@ text:
     spc:
       tag: Schedule Policy/Career jobs
       subject: Schedule Policy/Career postings
-    weird:
-      tag: Weird jobs
-      subject: Weird federal jobs
     short:
       tag: Blink-and-you-missed-it jobs
       subject: Blink-and-you-missed-it federal jobs
-    edits:
-      tag: Worst-edited job postings
-      subject: Worst-edited federal job postings
-    titles:
-      tag: Still Not Plain Language Job Titles
-      subject: Still Not Plain Language Job Titles
+    usajobs-oddities:
+      tag: USAJobs oddities
+      subject: USAJobs oddities
   subject: "{subject}: week of {week}"
   headings:
+    top: Top item                          # over the opening item, which is not repeated below
     short: Opened this week, open 1 day or less
-    weird: Rare jobs posted this week
+    weird: Weird jobs                      # usajobs-oddities sections: weird, titles, edits
+    titles: Still Not Plain Language Job Titles
+    edits: Worst-edited job postings
     edits_most: The most errors this week
     edits_template: The same error in many postings this week
-    titles: This week's least plain job titles
     spc_is: This position is in Schedule Policy/Career
     spc_maybe: May be, or only under a condition
+  # one listed posting: the title stays plain text and the control number is the link (never a whole title in blue)
+  line: "{title}, {agency}, {grade}{extra}{copies} · [{cn}]({url})"
   copies: " ({copies} postings)"
   closed_same_day: closed the day it opened
   window: "{days}-day window"
   closed_early: ", closed early"
   error_one: " — {n} error"
   error_many: " — {n} errors"
+  error: "{error} → {fix} ({kind})"        # no quotation marks in list lines
+  error_screen: "{error} ({kind})"         # --no-llm preview only
   more_errors: "…and {n} more"
-  template_error: "“{match}”: copied into {postings} postings ([example]({url}))"
+  template_error: "{match}: copied into {postings} postings ([example]({url}))"
   plain_title: "In plain words: {plain}"
   not_live_checked: " (live page not checked)"
   agency_not_given: Agency not given

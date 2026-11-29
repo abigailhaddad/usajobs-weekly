@@ -17,7 +17,7 @@ on:
         required: false
       topics:
         description: "Comma-separated topics"
-        default: "senior-tech,spc,weird,short,edits,titles"
+        default: "senior-tech,spc,short,usajobs-oddities"
       mode:
         description: "dry-run writes files only; draft saves Buttondown drafts; send emails subscribers"
         type: choice

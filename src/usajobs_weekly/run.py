@@ -1,10 +1,10 @@
 """Build (and optionally send) the week's USAJobs topics.
 
-    usajobs-weekly --week 2026-11-16 --topics senior-tech,spc,weird,short,edits --mode dry-run --out out/
+    usajobs-weekly --week 2026-11-16 --topics senior-tech,spc,short,usajobs-oddities --mode dry-run --out out/
 
 --mode dry-run writes the emails to --out and sends nothing; draft saves checked Buttondown drafts;
 send sends. The LLM steps need ANTHROPIC_API_KEY (or an `ant auth login` profile); --no-llm skips them
-and leaves the Schedule P/C list unclassified (so it is never sent that way).
+(no openings or notes; the oddities email is then a preview with count 0, so it is never sent that way).
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import datetime as dt
 import json
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -44,166 +45,252 @@ def agencies(wk: pd.DataFrame) -> set[str]:
 
 
 
+@dataclass
+class Part:
+    """One topic's (or one oddities section's) content. blocks: (heading level, heading or None, Items or lines);
+    lead and top come from llm.synthesis (top: the control number Claude picked and its sentence)."""
+    blocks: list[tuple[int, str | None, list]]
+    n: int = 0
+    lead: str | None = None
+    top: tuple[str, str] | None = None
+    head: str | None = None          # the section heading in a merged email
+    preview: bool = False            # screen-only (no LLM): shown for checking, never sent
+
+
+def _opening(o, df: pd.DataFrame) -> tuple[str | None, tuple[str, str] | None]:
+    """(lead, (control number, sentence)) from llm.synthesis's Opening; df is in digest order."""
+    if o is None:
+        return None, None
+    top = None
+    if o.top and o.top_posting and 1 <= o.top_posting <= len(df):
+        top = (str(df["usajobsControlNumber"].iloc[o.top_posting - 1]), o.top)
+    return o.lead, top
+
+
+def senior_tech_part(wk: pd.DataFrame, use_llm: bool) -> Part:
+    from . import llm
+    df = sel.collapse(sel.senior_tech(wk))
+    n = int(df["copies"].sum())
+    groups = render.by_department(df)
+    df = pd.concat([g for _, g in groups]) if groups else df     # digest order = email order
+    note = {}  # control number -> one plain line on what the job does, resting on a sentence in that posting
+    if use_llm and n:
+        for cn, t, title, ag in zip(df["usajobsControlNumber"], df["text"], df["positionTitle"], df["hiringAgencyName"]):
+            x = llm.item_note(title, ag, str(t))
+            if x:
+                note[cn] = x
+        log({"senior_tech_notes": {"shown": len(note), "jobs": len(df),
+                                   "missing": sorted(set(df["usajobsControlNumber"]) - set(note))}})
+    blocks = [(2, d, [render.item(r, "", note.get(r["usajobsControlNumber"])) for _, r in g.iterrows()])
+              for d, g in groups]
+    lead = top = None
+    if use_llm and n:
+        _, d0 = synth.senior_tech_facts(df, {})
+        labels = llm.classify(d0, synth.SENIOR_TECH_KINDS, "the main kind of tech work")
+        counts, digest = synth.senior_tech_facts(df, labels, note)
+        lead, top = _opening(llm.synthesis("senior-tech", digest, counts, synth.rows(df), agencies(wk), log=log), df)
+    return Part(blocks, n, lead, top)
+
+
+def short_part(wk: pd.DataFrame, use_llm: bool) -> Part:
+    from . import llm
+    df = sel.collapse(sel.short_window(wk)).sort_values(["open_days", "positionTitle"])
+    n = int(df["copies"].sum())
+
+    def window(d: int) -> str:
+        return T["closed_same_day"] if d == 0 else T["window"].format(days=d)
+    items = [render.item(r, f" — {window(int(r['open_days']))}"
+                         + (T["closed_early"] if r["closed_early"] and int(r["open_days"]) > 0 else ""))
+             for _, r in df.iterrows()]
+    lead = top = None
+    if use_llm and n:
+        _, d0 = synth.blink_facts(df, {})
+        labels = llm.classify(d0, synth.BLINK_KINDS, "the kind of work")
+        counts, digest = synth.blink_facts(df, labels)
+        lead, top = _opening(llm.synthesis("short", digest, counts, synth.rows(df), agencies(wk), log=log), df)
+    unknown = sel.unknown_window(wk)
+    log({"short_unknown_window_left_out": unknown["usajobsControlNumber"].tolist()})
+    return Part([(2, H["short"], items)], n, lead, top)
+
+
+def weird_part(wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> Part:
+    from . import llm
+    df = sel.collapse(sel.weird_jobs(wk, sel.rare_series_counts(history))).sort_values("prior_year_count")
+    n = int(df["copies"].sum())
+    items = []
+    for _, r in df.iterrows():
+        note = llm.item_note(r["positionTitle"], r["hiringAgencyName"], r["text"]) if use_llm else None
+        items.append(render.item(r, "", note))   # how rare the series is stays on the methods page, not per job
+    lead = top = None
+    if use_llm and n:
+        counts, digest = synth.weird_facts(df)
+        lead, top = _opening(llm.synthesis("weird", digest, counts, synth.rows(df), agencies(wk), log=log), df)
+    return Part([(3, None, items)], n, lead, top, head=H["weird"])
+
+
+def edits_part(wk: pd.DataFrame, use_llm: bool) -> Part:
+    from . import llm
+    h = edits.hits(wk)
+    cands = edits.candidates(wk, h)
+    found = []
+    for _, r in cands.iterrows():
+        if use_llm:
+            page = edits.fetch_page(r["usajobsControlNumber"])
+            if page is None:  # can't confirm on the live page: leave the posting out
+                log({"edits_page_not_fetched_left_out": r["usajobsControlNumber"]})
+                continue
+            errs = llm.copyedit(r["positionTitle"], r["hiringAgencyName"], str(r["text"]))
+            live = [e for e in errs if llm.quote_in(e.quote, page, min_len=6)]
+            if len(live) < len(errs):
+                log({"edits_not_on_live_page": r["usajobsControlNumber"], "dropped": [e.quote for e in errs if e not in live]})
+            errs = live  # an error copied from a template is still an error in this posting
+            shown, rest = synth.pick_errors(errs)  # the telling kinds first; the count stays every error
+            shown = [T["error"].format(error=e.quote.strip(), fix=e.fix.strip(), kind=e.kind) for e in shown]
+            more = T["more_errors"].format(n=len(rest)) if rest else ""
+        else:  # screen only: a preview for checking, never sent (count stays 0)
+            own = h[h["usajobsControlNumber"] == r["usajobsControlNumber"]].drop_duplicates("match")
+            errs = own["match"].tolist()
+            shown = [T["error_screen"].format(error=m, kind=k) for m, k in own[["match", "kind"]].values]
+            more = T["more_errors"].format(n=len(shown) - synth.SHOW) if len(shown) > synth.SHOW else ""
+            shown = shown[:synth.SHOW]
+        found.append((len(errs), r, shown, more, errs))
+    found = sorted(found, key=lambda x: -x[0])[:5]
+    items = [render.item(r, (T["error_one"] if k == 1 else T["error_many"]).format(n=k),
+                         sub=[render.esc(x) for x in shown] + ([render.esc(more)] if more else []))
+             for k, r, shown, more, _ in found]
+    tmpl = edits.template_errors(wk, h)
+    tlines = ["- " + T["template_error"].format(match=render.esc(t.match), postings=f"{t.postings:,}",
+                                               url=render.job_url(t.example)) for t in tmpl.itertuples()]
+    n = len(found) if use_llm else 0
+    lead = top = None
+    if use_llm and n:
+        corpus = synth.Corpus(wk["usajobsControlNumber"], wk["text"], llm.norm)
+        shared = {e.quote: corpus.postings_with(e.quote) for *_, errs in found for e in errs}
+        top5 = [(k, r, errs) for k, r, _, _, errs in found]
+        counts, digest = synth.edits_facts(top5, len(wk), h["usajobsControlNumber"].nunique(), shared)
+        df = pd.DataFrame([r for _, r, _ in top5])
+        o = llm.synthesis("edits", digest, counts, synth.rows(df), agencies(wk),
+                          extra_quotes=tuple(e.fix for *_, errs in top5 for e in errs), log=log)
+        lead, top = _opening(o, df)
+    return Part([(3, H["edits_most"], items), (3, H["edits_template"], tlines)], n, lead, top, head=H["edits"],
+                preview=not use_llm)
+
+
+def titles_part(wk: pd.DataFrame, use_llm: bool) -> Part:
+    from . import llm
+    from . import titles as tt
+    d = tt.distinct_titles(wk)
+    items = []
+    if use_llm and len(d):
+        picks = llm.bad_titles(d["positionTitle"].tolist(), tt.ASK)
+        # These come from every title in the week, not a topic list, so check them on usajobs.gov here.
+        live = verify.check_all([(d.iloc[b.n]["usajobsControlNumber"], d.iloc[b.n]["positionTitle"]) for b in picks])
+        dropped = []
+        for b in picks:
+            r = d.iloc[b.n]
+            if live[r["usajobsControlNumber"]]["state"] in ("gone", "canceled", "title_changed"):
+                dropped.append(r["usajobsControlNumber"])
+                continue
+            p = llm.plain_title(r["positionTitle"], synth.duties_section(r["text"]))
+            if p is None:
+                dropped.append(r["usajobsControlNumber"])
+                continue
+            items.append(render.item(r, f" ({b.kind})", T["plain_title"].format(plain=p.plain)))
+            if len(items) == tt.SHOW:
+                break
+        log({"titles": {"distinct": len(d), "picked": len(picks), "shown": len(items), "left_out": dropped}})
+    return Part([(3, None, items)], len(items), head=H["titles"])
+
+
+def spc_part(wk: pd.DataFrame) -> Part:
+    from . import llm
+    # Rules, no LLM: select.SPC_IS / SPC_MAYBE were written from every sentence the net matched over 8 weeks.
+    cands = sel.spc_candidates(wk)
+    keep, maybe, removed, undecided, sentences = [], [], [], [], {}
+    for _, r in cands.iterrows():
+        v, sentence = sel.spc_verdict(r["positionTitle"], r["text"])
+        if not v:
+            undecided.append(r["usajobsControlNumber"])
+            continue
+        # The posting can be edited after it opens: check the sentence is still on the live page.
+        page = edits.fetch_page(r["usajobsControlNumber"])
+        title_rule = sentence == sel._norm(r["positionTitle"])
+        live = None if page is None else (title_rule or llm.quote_in(sentence, page, min_len=20))
+        sentences[r["usajobsControlNumber"]] = sentence     # the deciding sentence: in the run log, not the email
+        r = r.astype(object)   # a copy that can take the flag below
+        r["not_live_checked"] = live is None
+        if live is False:      # sentence edited away since posting: left out (the user doesn't want them listed)
+            removed.append(r["usajobsControlNumber"])
+        elif v == "is":
+            keep.append(r)
+        else:
+            maybe.append(r)
+
+    def items(rows):           # the same job posted more than once is listed once, as in every topic
+        if not rows:
+            return [], 0
+        df = sel.collapse(pd.DataFrame(rows))
+        return ([render.item(r, T["not_live_checked"] if r["not_live_checked"] else "") for _, r in df.iterrows()],
+                int(df["copies"].sum()))
+    (is_items, n), (maybe_items, _) = items(keep), items(maybe)
+    log({"spc_candidates": len(cands), "is": len(keep), "maybe": len(maybe), "edited_away_left_out": removed,
+         "not_listed": undecided, "deciding_sentences": sentences, "audit_misses": sel.spc_audit_misses(wk)})
+    return Part([(2, H["spc_is"], is_items), (2, H["spc_maybe"], maybe_items)], n)
+
+
+def _pick_top(parts: list[Part]) -> tuple[render.Item | None, str | None]:
+    """The top item: Claude's pick (with its sentence) from the first part that has one listed, else the first item
+    of the first part with any. It is taken out of its list, so it isn't repeated below."""
+    def items(p):
+        return [x for _, _, xs in p.blocks for x in xs if isinstance(x, render.Item)]
+    for p in parts:
+        if p.top:
+            hit = next((x for x in items(p) if x.cn == p.top[0]), None)
+            if hit:
+                return hit, p.top[1]
+    for p in parts:
+        if items(p):
+            return items(p)[0], None
+    return None, None
+
+
+def assemble(key: str, parts: list[Part], claude: bool) -> str:
+    top, sentence = _pick_top(parts)
+
+    def lines(xs):
+        out = []
+        for x in xs:
+            if x is top:
+                continue
+            out += render.bullet(x) if isinstance(x, render.Item) else [x]
+        return out
+    blocks = []
+    if len(parts) == 1:          # one topic: its lead opens the email
+        lead = parts[0].lead
+        blocks = [(lvl, h, lines(xs)) for lvl, h, xs in parts[0].blocks]
+    else:                        # merged: each section keeps its own lead and items under its own heading
+        lead = None
+        for p in parts:
+            sub = [(lvl, h, lines(xs)) for lvl, h, xs in p.blocks]
+            if any(ls for _, _, ls in sub):          # a section with nothing left to list is left out, lead and all
+                blocks += [(2, p.head, [p.lead] if p.lead else None)] + sub
+    return render.body(lead, render.top_lines(top, sentence) if top else None, blocks, key, claude=claude)
+
+
 def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> dict | None:
-    from . import llm  # imported only when building, so --help works without the SDK configured
     label = render.week_label(week)
     tag, subj = TOPICS[key]["tag"], TOPICS[key]["subject"]
-    sections, intro, n = [], None, 0
-
     if key == "senior-tech":
-        df = sel.collapse(sel.senior_tech(wk))
-        n = int(df["copies"].sum())
-        duty = {}  # control number -> one duty quoted from that posting's Duties section, checked in code
-        if use_llm and n:
-            df_quotes = df   # every job gets a duty quote (the user's call: they all need one)
-            secs = [synth.duties_section(t) for t in df_quotes["text"]]
-            picks = llm.pick_duties(list(zip(df_quotes["positionTitle"].astype(str), secs)))
-            missing = []
-            for i, (cn, t) in enumerate(zip(df_quotes["usajobsControlNumber"], df_quotes["text"])):
-                why = ("no Duties section" if not secs[i] else "no pick" if i not in picks
-                       else synth.duty_problem(picks[i], t))
-                if why and secs[i]:      # one more try on its own: every senior tech job should get a duty
-                    again = llm.pick_duties([(str(df_quotes["positionTitle"].iloc[i]), secs[i])], batch=1).get(0)
-                    if again and not synth.duty_problem(again, t):
-                        picks[i], why = again, None
-                if why:
-                    missing.append({"posting": cn, "reason": why, "pick": picks.get(i)})
-                else:
-                    duty[cn] = synth.as_posted(picks[i], t)
-            log({"duty_quotes": {"shown": len(duty), "jobs": len(df), "asked": len(df_quotes), "missing": missing}})
-        sections = [(a, [render.line(r, "", f"“{duty[r['usajobsControlNumber']]}”"
-                                      if r["usajobsControlNumber"] in duty else None) for _, r in g.iterrows()])
-                    for a, g in render.by_agency(df)]
-        if use_llm and n:
-            _, d0 = synth.senior_tech_facts(df, {})
-            labels = llm.classify(d0, synth.SENIOR_TECH_KINDS, "the main kind of tech work")
-            counts, digest = synth.senior_tech_facts(df, labels, duty)
-            intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
+        parts = [senior_tech_part(wk, use_llm)]
     elif key == "short":
-        df = sel.collapse(sel.short_window(wk))
-        n = int(df["copies"].sum())
-        def window(d: int) -> str:
-            return T["closed_same_day"] if d == 0 else T["window"].format(days=d)
-        lines = [render.line(r, f" — {window(int(r['open_days']))}"
-                             + (T["closed_early"] if r["closed_early"] and int(r["open_days"]) > 0 else ""))
-                 for _, r in
-                 df.sort_values(["open_days", "positionTitle"]).iterrows()]
-        sections = [(H["short"], lines)]
-        if use_llm and n:
-            df = df.sort_values(["open_days", "positionTitle"])
-            _, d0 = synth.blink_facts(df, {})
-            labels = llm.classify(d0, synth.BLINK_KINDS, "the kind of work")
-            counts, digest = synth.blink_facts(df, labels)
-            intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
-        unknown = sel.unknown_window(wk)
-        print(json.dumps({"short_unknown_window_left_out": unknown["usajobsControlNumber"].tolist()}), file=sys.stderr)
-    elif key == "weird":
-        df = sel.collapse(sel.weird_jobs(wk, sel.rare_series_counts(history))).sort_values("prior_year_count")
-        n = int(df["copies"].sum())
-        lines = []
-        for _, r in df.iterrows():
-            note = llm.item_note(r["positionTitle"], r["hiringAgencyName"], r["text"]) if use_llm else None
-            lines.append(render.line(r, "", note))   # how rare the series is stays on the methods page, not per job
-        sections = [(H["weird"], lines)]
-        if use_llm and n:
-            counts, digest = synth.weird_facts(df)
-            intro = llm.synthesis(key, digest, counts, synth.rows(df), agencies(wk), log=log)
-    elif key == "edits":
-
-        h = edits.hits(wk)
-        cands = edits.candidates(wk, h)
-        posts = []
-        for _, r in cands.iterrows():
-            if use_llm:
-                page = edits.fetch_page(r["usajobsControlNumber"])
-                if page is None:  # can't confirm on the live page: leave the posting out
-                    print(f"edits: {r['usajobsControlNumber']} page not fetched, left out", file=sys.stderr)
-                    continue
-                errs = llm.copyedit(r["positionTitle"], r["hiringAgencyName"], str(r["text"]))
-                live = [e for e in errs if llm.quote_in(e.quote, page, min_len=6)]
-                if len(live) < len(errs):
-                    print(f"edits: {r['usajobsControlNumber']} dropped {len(errs) - len(live)} not on the live page: "
-                          + "; ".join(e.quote for e in errs if e not in live), file=sys.stderr)
-                errs = live  # an error copied from a template is still an error in this posting
-                shown, rest = synth.pick_errors(errs)  # the telling kinds first; the count stays every error
-                shown = [f"“{e.quote.strip()}” → {e.fix.strip()} ({e.kind})" for e in shown]
-                more = T["more_errors"].format(n=len(rest)) if rest else ""
-            else:  # screen only: a preview for checking, never sent (count stays 0)
-                own = h[h["usajobsControlNumber"] == r["usajobsControlNumber"]]
-                errs = own.drop_duplicates("match")["match"].tolist()
-                shown = [f"“{m}” ({k})" for m, k in own.drop_duplicates("match")[["match", "kind"]].values]
-                more = T["more_errors"].format(n=len(shown) - synth.SHOW) if len(shown) > synth.SHOW else ""
-                shown = shown[:synth.SHOW]
-            posts.append((len(errs), r, shown, more, errs))
-        posts = sorted(posts, key=lambda x: -x[0])[:5]
-        lines = []
-        for k, r, shown, more, _ in posts:
-            lines.append(render.line(r, (T["error_one"] if k == 1 else T["error_many"]).format(n=k)))
-            lines += [f"  - {render.esc(x)}" for x in shown] + ([f"  - {render.esc(more)}"] if more else [])
-        tmpl = edits.template_errors(wk, h)
-        tlines = ["- " + T["template_error"].format(match=render.esc(t.match), postings=f"{t.postings:,}",
-                                                   url=render.job_url(t.example)) for t in tmpl.itertuples()]
-        sections = [(H["edits_most"], lines), (H["edits_template"], tlines)]
-        n = len(posts) if use_llm else 0
-        if use_llm and n:
-            corpus = synth.Corpus(wk["usajobsControlNumber"], wk["text"], llm.norm)
-            shared = {e.quote: corpus.postings_with(e.quote) for *_, errs in posts for e in errs}
-            top = [(k, r, errs) for k, r, _, _, errs in posts]
-            counts, digest = synth.edits_facts(top, len(wk), h["usajobsControlNumber"].nunique(), shared)
-            rows = synth.rows(pd.DataFrame([r for _, r, _ in top]))
-            intro = llm.synthesis(key, digest, counts, rows, agencies(wk),
-                                  extra_quotes=tuple(e.fix for *_, errs in top for e in errs), log=log)
-    elif key == "titles":
-        from . import titles as tt
-        d = tt.distinct_titles(wk)
-        n = 0
-        if use_llm and len(d):
-            picks = llm.bad_titles(d["positionTitle"].tolist(), tt.ASK)
-            # These come from every title in the week, not a topic list, so check them on usajobs.gov here.
-            live = verify.check_all([(d.iloc[b.n]["usajobsControlNumber"], d.iloc[b.n]["positionTitle"]) for b in picks])
-            lines, dropped = [], []
-            for b in picks:
-                r = d.iloc[b.n]
-                if live[r["usajobsControlNumber"]]["state"] in ("gone", "canceled", "title_changed"):
-                    dropped.append(r["usajobsControlNumber"])
-                    continue
-                p = llm.plain_title(r["positionTitle"], synth.duties_section(r["text"]))
-                if p is None:
-                    dropped.append(r["usajobsControlNumber"])
-                    continue
-                lines.append(render.line(r, f" ({b.kind})", T["plain_title"].format(plain=p.plain)))
-                if len(lines) == tt.SHOW:
-                    break
-            log({"titles": {"distinct": len(d), "picked": len(picks), "shown": len(lines), "no_plain_title": dropped}})
-            sections = [(H["titles"], lines)]
-            n = len(lines)
+        parts = [short_part(wk, use_llm)]
     elif key == "spc":
-        # Rules, no LLM: select.SPC_IS / SPC_MAYBE were written from every sentence the net matched over 8 weeks.
-        cands = sel.spc_candidates(wk)
-        keep, maybe, removed, undecided = [], [], [], []
-        for _, r in cands.iterrows():
-            v, sentence = sel.spc_verdict(r["positionTitle"], r["text"])
-            if not v:
-                undecided.append(r["usajobsControlNumber"])
-                continue
-            # The posting can be edited after it opens: check the sentence is still on the live page.
-            page = edits.fetch_page(r["usajobsControlNumber"])
-            title_rule = sentence == sel._norm(r["positionTitle"])
-            live = None if page is None else (title_rule or llm.quote_in(sentence, page, min_len=20))
-            note = f"“{sentence}”" + (T["not_live_checked"] if live is None else "")
-            if live is False:      # sentence edited away since posting: left out (the user doesn't want them listed)
-                removed.append(r["usajobsControlNumber"])
-            elif v == "is":
-                keep.append(render.line(r, "", note))
-            else:
-                maybe.append(render.line(r, "", note))
-        n = len(keep)
-        sections = [(H["spc_is"], keep), (H["spc_maybe"], maybe)]
-        print(json.dumps({"spc_candidates": len(cands), "is": len(keep), "maybe": len(maybe), "edited_away_left_out": removed,
-                          "not_listed": undecided, "audit_misses": sel.spc_audit_misses(wk)}, default=str),
-              file=sys.stderr)
+        parts = [spc_part(wk)]
+    elif key == "usajobs-oddities":
+        parts = [weird_part(wk, history, use_llm), titles_part(wk, use_llm), edits_part(wk, use_llm)]
+    n = 0 if any(p.preview for p in parts) else sum(p.n for p in parts)
     subject = T["subject"].format(subject=subj, week=label)
-    return {"topic": tag, "subject": subject, "body": render.body(intro, sections, key, claude=use_llm and key != "spc"), "count": n,
+    return {"topic": tag, "subject": subject, "body": assemble(key, parts, claude=use_llm and key != "spc"), "count": n,
             "edition": week.isoformat()}
 
 
@@ -214,13 +301,12 @@ def listed_postings(keys: list[str], wk: pd.DataFrame, history: pd.DataFrame) ->
         parts.append(sel.senior_tech(wk))
     if "short" in keys:
         parts.append(sel.short_window(wk))
-    if "weird" in keys:
-        parts.append(sel.weird_jobs(wk, sel.rare_series_counts(history)))
     if "spc" in keys:
         parts.append(sel.spc_candidates(wk))
-    if "edits" in keys:
+    if "usajobs-oddities" in keys:
+        parts.append(sel.weird_jobs(wk, sel.rare_series_counts(history)))
         parts.append(edits.candidates(wk, edits.hits(wk)))
-    # "titles" picks from every distinct title with the LLM; its postings are checked when the email is
+    # The oddities' titles section picks from every distinct title with the LLM; its postings are checked when the email is
     # built from the already-live-checked week (cancelled and removed postings are gone from `wk` by then).
     if not parts:
         return wk.iloc[0:0]

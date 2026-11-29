@@ -174,10 +174,11 @@ def _agencies(df: pd.DataFrame):
     return _col(df, "hiringAgencyName")
 
 
-def at_least_gs(df: pd.DataFrame, gs: int) -> pd.Series:
-    """GS-gs or equivalent and up: the low end of the grade equivalence, or the salary rule for plans with none."""
+def at_least_gs(df: pd.DataFrame, gs: int, grade_col: str = "maximumGrade") -> pd.Series:
+    """GS-gs or equivalent and up: the low end of the grade equivalence, or the salary rule for plans with none.
+    grade_col: the grade read, the top of the advertised range (maximumGrade) or its start (minimumGrade)."""
     out = []
-    for p, g, a, t, st, lo, locs in zip(df["payScale"], df["maximumGrade"], _agencies(df), _col(df, "text"),
+    for p, g, a, t, st, lo, locs in zip(df["payScale"], df[grade_col], _agencies(df), _col(df, "text"),
                                        _col(df, "salaryType"), _col(df, "minimumSalary"),
                                        _col(df, "positionLocations")):
         eq = gs_equivalent(p, g, a, t)
@@ -230,10 +231,11 @@ def cancelled(df: pd.DataFrame) -> pd.Series:
 
 
 def senior_tech(df: pd.DataFrame) -> pd.DataFrame:
-    """GS-15 or equivalent and up (top of the advertised range; other pay plans by pay_equivalents.yaml),
-    in a tech series. Not cancelled."""
+    """GS-15 or equivalent and up at both ends of the advertised range (other pay plans by pay_equivalents.yaml),
+    in a tech series. Not cancelled. A career ladder that tops out at GS-15 but starts lower (GS-7–15, GS-14–15)
+    is out: the job may be filled at its starting grade (the user's rule, 2026-11-29)."""
     tech = df["jobCategories"].map(lambda v: bool(TECH_SERIES & set(series(v))))
-    return df[tech & at_least_gs(df, 15) & ~cancelled(df)]
+    return df[tech & at_least_gs(df, 15) & at_least_gs(df, 15, "minimumGrade") & ~cancelled(df)]
 
 
 def open_days(df: pd.DataFrame) -> pd.Series:

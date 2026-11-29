@@ -1,7 +1,0 @@
-The week's federal job postings on USAJobs with the most copyediting errors.
-
-- Data: [USAJobs postings, mirrored on Hugging Face](https://huggingface.co/datasets/abigailhaddad/usajobs-scraping)
-- Screen: the code error screen that ranks postings, in [edits.py](https://github.com/abigailhaddad/usajobs-weekly/blob/main/src/usajobs_weekly/edits.py)
-- Claude: copyedits the top postings and writes the opening ([prompts.yaml](https://github.com/abigailhaddad/usajobs-weekly/blob/main/src/usajobs_weekly/prompts.yaml))
-- Checks on Claude's text: names, numbers and quotes against the postings ([llm.py](https://github.com/abigailhaddad/usajobs-weekly/blob/main/src/usajobs_weekly/llm.py), [synth.py](https://github.com/abigailhaddad/usajobs-weekly/blob/main/src/usajobs_weekly/synth.py))
-- Live check: every posting against its usajobs.gov page before sending ([verify.py](https://github.com/abigailhaddad/usajobs-weekly/blob/main/src/usajobs_weekly/verify.py))

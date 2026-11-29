@@ -17,13 +17,13 @@ def test_every_topic_has_a_committed_methods_file_matching_the_module():
 
 
 def test_email_ends_with_one_short_footer_line():
-    b = render.body("Opening.", [("Jobs", ["- a job"])], "senior-tech", claude=True)
+    b = render.body("Opening.", None, [(2, "Jobs", ["- a job"])], "senior-tech", claude=True)
     assert not checks.footer_problems(b, how_url("senior-tech"), methods.REPO, claude=True)   # no separate Claude line
     assert "past editions" not in b and "checked in code" not in b and "*" not in b.splitlines()[-2:][0]
 
 
 def test_code_only_footer_says_nothing_about_claude():
-    b = render.body(None, [("Jobs", ["- a job"])], "spc")
+    b = render.body(None, None, [(2, "Jobs", ["- a job"])], "spc")
     assert not checks.footer_problems(b, how_url("spc"), methods.REPO, claude=False)
 
 
