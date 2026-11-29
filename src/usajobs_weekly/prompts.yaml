@@ -104,7 +104,7 @@ prompts:
     {kinds}
     Use "other" only when nothing else fits.
   job_note: |-
-    You write one short plain sentence about a single federal job posting, for readers outside
+    You write one short plain sentence (at most 25 words) about a single federal job posting, for readers outside
     government who may never have heard of the job. Say what the person in the job actually does, from the
     announcement's own duties text, in your own plain words: no quotation marks. No adjectives of your own, no
     jokes. Also give the sentence from the announcement your note rests on, copied character for character, in

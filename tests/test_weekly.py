@@ -40,9 +40,9 @@ def test_senior_tech_starting_band_by_the_crosswalk():
     df = frame(post(1, series=("1550",), plan="ZP", lo="4", hi="5", agency="National Institute of Standards and Technology"),
                post(2, series=("1550",), plan="ZP", lo="5", hi="5", agency="National Institute of Standards and Technology"))
     assert list(sel.senior_tech(df)["usajobsControlNumber"]) == ["2"]
-    # Blink keeps reading the top grade (GS-14 and up by its top grade, unchanged)
-    df = frame(post(1, lo="12", hi="14", close="2026-11-17"))
-    assert list(sel.short_window(df)["usajobsControlNumber"]) == ["1"]
+    # Blink reads both ends too (2026-11-29): GS-12–14 starts below GS-14, so it is out; GS-14 is in
+    df = frame(post(1, lo="12", hi="14", close="2026-11-17"), post(2, lo="14", hi="14", close="2026-11-17"))
+    assert list(sel.short_window(df)["usajobsControlNumber"]) == ["2"]
 
 
 def test_pay_crosswalk_real_mappings():
@@ -262,9 +262,11 @@ def test_expire_before_open_is_unknown_not_negative():
     from usajobs_weekly import select as sel
     df = pd.DataFrame([
         {"positionOpenDate": "2026-11-18", "positionCloseDate": "2026-12-02", "positionExpireDate": "2026-11-17",
-         "payScale": "GS", "maximumGrade": "14", "positionOpeningStatus": "Job closed", "usajobsControlNumber": "neg"},
+         "payScale": "GS", "minimumGrade": "14", "maximumGrade": "14", "positionOpeningStatus": "Job closed",
+         "usajobsControlNumber": "neg"},
         {"positionOpenDate": "2026-11-18", "positionCloseDate": "2026-11-19", "positionExpireDate": "2026-11-19",
-         "payScale": "GS", "maximumGrade": "14", "positionOpeningStatus": "Job closed", "usajobsControlNumber": "ok"},
+         "payScale": "GS", "minimumGrade": "14", "maximumGrade": "14", "positionOpeningStatus": "Job closed",
+         "usajobsControlNumber": "ok"},
     ])
     assert sel.open_days(df).isna().tolist() == [True, False]
     assert sel.short_window(df)["usajobsControlNumber"].tolist() == ["ok"]
@@ -297,3 +299,19 @@ def test_no_agency_name_and_ungraded_senior_plan_render_cleanly(monkeypatch):
     wk = data.load_week(__import__("datetime").date(2026, 11, 16))
     line = render.line(wk.iloc[0])
     assert "nan" not in line and "Department of the Air Force, ST" in line and "ST-0" not in line
+
+
+def test_blink_judges_seniority_by_the_starting_grade():
+    """2026-11-29: Blink judged GS-14 and up by the top grade only, while senior tech (5588efa) reads both ends.
+    In the week of Nov 16, 2026, 892993900 (SBA IT Cybersecurity Specialist, GS-13–14, open 1 day) was listed;
+    it may be filled at GS-13, so it is out now, as is a GS-7–14 ladder. A straddling band that starts at GS-14
+    (NH-IV) and a senior plan stay in; so does an unknown window only when both ends are GS-14 and up."""
+    df = frame(post("892993900", lo="13", hi="14", opened="2026-11-17", close="2026-11-18", expire="2026-11-18"),
+               post("ladder", lo="07", hi="14", close="2026-11-17"),
+               post("nh4", plan="NH", lo="04", hi="04", close="2026-11-17"),
+               post("ses", plan="ES", lo="00", hi="00", close="2026-11-17"),
+               post("gs15", lo="15", hi="15", close="2026-11-16"))
+    assert sel.short_window(df)["usajobsControlNumber"].tolist() == ["nh4", "ses", "gs15"]
+    unk = frame(post("u13", lo="13", hi="14", opened="2026-11-18", close="2026-12-02", expire="2026-11-17"),
+                post("u14", lo="14", hi="15", opened="2026-11-18", close="2026-12-02", expire="2026-11-17"))
+    assert sel.unknown_window(unk)["usajobsControlNumber"].tolist() == ["u14"]

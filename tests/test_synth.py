@@ -241,3 +241,24 @@ def test_no_quotation_marks_in_an_opening_or_a_note(monkeypatch):
 def test_length_caps():
     from usajobs_weekly import run, synth
     assert synth.SHOW == 5 and not hasattr(run, "DUTY_MAX")   # every senior tech job gets a duty quote
+
+
+def test_job_note_over_25_words_falls_back_to_no_line(monkeypatch):
+    """2026-11-29: senior tech's one-line notes ran 30-40 words with no cap. Over llm.NOTE_MAX (25) words the note
+    is not used (item_note returns None), so the job is listed without it, never dropped."""
+    from usajobs_weekly import render
+    text = "Duties Help Leads the agency's cloud migration and security. Requirements Help"
+    long_note = ("Leads the agency's move of its computer systems to cloud services, sets security rules for those "
+                 "systems, manages the staff who run them, and reports progress to senior agency leaders every quarter.")
+    assert len(long_note.split()) > llm.NOTE_MAX
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.ItemNote(note=long_note,
+                                                                      quote="Leads the agency's cloud migration and security."))
+    assert llm.item_note("IT Specialist", "Agency", text) is None
+    ok = " ".join(["word"] * (llm.NOTE_MAX - 1)) + " cloud."
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.ItemNote(note=ok,
+                                                                      quote="Leads the agency's cloud migration and security."))
+    assert llm.item_note("IT Specialist", "Agency", text) == ok          # exactly 25 words: kept
+    r = {"usajobsControlNumber": "1", "positionTitle": "IT Specialist", "hiringAgencyName": "Agency",
+         "payScale": "GS", "minimumGrade": "15", "maximumGrade": "15"}
+    assert render.bullet(render.item(r, "", None)) == [f"- {render.item(r).line}"]   # listed, no note line
+    assert "at most 25 words" in llm.NOTE_SYSTEM

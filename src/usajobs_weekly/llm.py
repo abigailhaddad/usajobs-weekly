@@ -397,12 +397,17 @@ class ItemNote(BaseModel):
 
 
 NOTE_SYSTEM = P["job_note"]
+NOTE_MAX = 25   # words, as the prompt asks; like the other topics' one-line "what it does"
 
 
 def item_note(title: str, agency: str, text: str) -> str | None:
+    """One plain line on what the job does, or None when it fails a check (its quote isn't in the posting, it
+    talks about its inputs, it has quotation marks, or it runs over NOTE_MAX words). None means the job is still
+    listed, just without the line."""
     n = _parse(ItemNote, NOTE_SYSTEM, f"Title: {title}\nAgency: {agency}\n\nAnnouncement:\n{text[:12000]}",
                effort="low", max_tokens=1500)
-    ok = quote_in(n.quote, text) and not META.search(n.note) and not QUOTE_MARK.search(n.note)
+    ok = (quote_in(n.quote, text) and not META.search(n.note) and not QUOTE_MARK.search(n.note)
+          and len(n.note.split()) <= NOTE_MAX)
     return n.note.strip() if ok else None
 
 

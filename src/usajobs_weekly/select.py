@@ -235,7 +235,7 @@ def senior_tech(df: pd.DataFrame) -> pd.DataFrame:
     in a tech series. Not cancelled. A career ladder that tops out at GS-15 but starts lower (GS-7–15, GS-14–15)
     is out: the job may be filled at its starting grade (the user's rule, 2026-11-29)."""
     tech = df["jobCategories"].map(lambda v: bool(TECH_SERIES & set(series(v))))
-    return df[tech & at_least_gs(df, 15) & at_least_gs(df, 15, "minimumGrade") & ~cancelled(df)]
+    return df[tech & senior_at_start(df, 15) & ~cancelled(df)]
 
 
 def open_days(df: pd.DataFrame) -> pd.Series:
@@ -257,10 +257,18 @@ BLINK_MAX_DAYS = 2    # open fewer than 2 days: 1 day or less (the user's cut, 2
 BLINK_MIN_GRADE = 14  # GS-14 or equivalent and up
 
 
+def senior_at_start(df: pd.DataFrame, gs: int) -> pd.Series:
+    """GS-gs or equivalent and up at both ends of the advertised range: a range that reaches gs but starts lower
+    (GS-13–14, GS-7–15) is out, since the job may be filled at its starting grade (the user's rule, 2026-11-29,
+    first for senior tech, then Blink)."""
+    return at_least_gs(df, gs) & at_least_gs(df, gs, "minimumGrade")
+
+
 def short_window(df: pd.DataFrame, max_days: int = BLINK_MAX_DAYS, min_grade: int = BLINK_MIN_GRADE) -> pd.DataFrame:
-    """Open fewer than max_days (1 day or less), GS-14 or equivalent and up, not cancelled. Any hiring path."""
+    """Open fewer than max_days (1 day or less), GS-14 or equivalent and up at both ends of the advertised range
+    (senior_at_start), not cancelled. Any hiring path."""
     d = open_days(df)
-    gs = at_least_gs(df, min_grade)
+    gs = senior_at_start(df, min_grade)
     out = df[d.lt(max_days) & gs & ~cancelled(df)].copy()  # unknown windows (NaN) are out
     out["open_days"] = d[out.index].astype(int)
     out["closed_early"] = closed_early(out)
@@ -395,8 +403,9 @@ def collapse(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def unknown_window(df: pd.DataFrame, min_grade: int = BLINK_MIN_GRADE) -> pd.DataFrame:
-    """GS-14+ postings whose window can't be known (expire date before open date): left out of short_window."""
-    gs = at_least_gs(df, min_grade)
+    """GS-14+ postings (both ends, as in short_window) whose window can't be known (expire date before open date):
+    left out of short_window."""
+    gs = senior_at_start(df, min_grade)
     return df[open_days(df).isna() & _day(df["positionOpenDate"]).notna() & gs]
 
 
