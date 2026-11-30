@@ -25,6 +25,7 @@ from pydantic import BaseModel, create_model
 CONFIG = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text(encoding="utf-8"))
 P = CONFIG["prompts"]
 MODEL = CONFIG["model"]
+SHORTEN_MODEL = CONFIG["shorten_model"]
 FALLBACK = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
 
 _client = None
@@ -47,11 +48,12 @@ def quote_in(quote: str, text: str, min_len: int = 20) -> bool:
     return len(q) >= min_len and q in norm(text)
 
 
-def _parse(model_cls, system: str, user: str, effort: str, max_tokens: int = 4000):
+def _parse(model_cls, system: str, user: str, effort: str, max_tokens: int = 4000, model: str | None = None):
+    # Server-side fallback is for the main model; Haiku has none, so the cheap shorten call goes without it.
     r = client().beta.messages.parse(
-        model=MODEL, max_tokens=max_tokens, system=system,
+        model=model or MODEL, max_tokens=max_tokens, system=system,
         messages=[{"role": "user", "content": user}],
-        output_config={"effort": effort}, output_format=model_cls, **FALLBACK)
+        output_config={"effort": effort}, output_format=model_cls, **({} if model else FALLBACK))
     if r.stop_reason == "refusal" or r.parsed_output is None:
         raise RuntimeError(f"no usable answer (stop_reason={r.stop_reason})")
     return r.parsed_output
@@ -86,7 +88,9 @@ def classify_spc(title: str, agency: str, context: str, full_text: str) -> SPCJu
 
 # Prose about the model's own inputs ("the facts provided", "the passage does not describe") is dropped.
 META = re.compile(r"\b(?:facts?|passages?|provided|announcement (?:text|passages)|does not (?:describe|say|include)|"
-                  r"cannot be compared|no (?:figures|data)|not (?:given|available)|digest|the data)\b", re.I)
+                  r"cannot be compared|no (?:figures|data)|not (?:given|available)|digest|"
+                  r"the (?-i:data)(?!\s+(?:science|scientists?|analytics|strategy|division|branch|office|management|"
+                  r"engineering|architecture|platform|systems?|governance|teams?)))\b", re.I)
 
 
 def numbers(s: str) -> set[str]:
@@ -161,7 +165,11 @@ GENDERED = re.compile(r"\b(?:he|she|him|her|his|hers|himself|herself)\b", re.I)
 
 HYPE = re.compile(r"\b(?:striking(?:ly)?|notabl[ey]|remarkabl[ey]|interesting(?:ly)?|fascinating|surprising(?:ly)?|"
                   r"impressive|intriguing|stunning|incredibl[ey]|amazing|dramatic(?:ally)?|exciting|standout|"
-                  r"eye-catching|crucial|vital|unprecedented|you|your|should|worth|consider|don't miss)\b", re.I)
+                  r"eye-catching|crucial|vital|unprecedented|you|your|should|worth|consider|don't miss|squared with)\b",
+                  re.I)
+# A span "from X to Y" across names (agencies, places): filler that says nothing about the jobs (the user, 2026-11-30:
+# "from the Veterans Health Administration to the National Nuclear Security Administration").
+SPAN = re.compile(r"\bfrom\s+(?:the\s+)?[A-Z][\w.'&\-]*(?:\s+(?:of|and|the|for|on|[A-Z][\w.'&\-]*))*\s+to\s+(?:the\s+)?[A-Z]")
 QUOTED = re.compile(r"[\"“]([^\"”]+)[\"”]")
 CAPS = re.compile(r"[A-Z][\w&'./\-]*(?:\s+(?:(?:of|and|the|for|&|on|in|de)\s+)*[A-Z][\w&'./\-]*)*")
 ALWAYS_OK = {"usajobs", "gs", "january", "february", "march", "april", "may", "june", "july", "august",
@@ -229,6 +237,8 @@ def check_sentence(s: Sentence, rows: list[dict], counts: str, agencies_in_week:
         problems.append("exclamation mark")
     if META.search(t):
         problems.append("refers to its own inputs")
+    if SPAN.search(t):
+        problems.append(f"a from ... to ... span instead of saying what the jobs are: {SPAN.search(t).group(0)}")
     quotes = QUOTED.findall(t)
     allq = " | ".join(" | ".join((r["title"], r["agency"], r["department"], r["location"], r["text"])) for r in rows)
     for q in quotes:
@@ -359,7 +369,7 @@ def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_
     failing sentence is regenerated once with the problems listed; failing sentences of the final draft are dropped
     (and logged). None if nothing passes."""
     user = f"Section: {key}\n\nCounts:\n{counts}\n\nPostings:\n{digest}"
-    best, report = None, []
+    best, report, merged = None, [], {}
     for attempt in (1, 2):
         r = _parse(Synthesis, SYNTH_SYSTEM.format(guide=GUIDES[key], voice=VOICES[key]), user, effort="medium", max_tokens=4000)
         sents = r.sentences[:2]
@@ -377,10 +387,17 @@ def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_
         report.append({"topic": key, "attempt": attempt, "kept": [s.text for s in ok.values()], "dropped": bad})
         if best is None or len(ok) > len(best):
             best = ok
+        merged.update(ok)            # each position's latest passing sentence, across both drafts
         if not bad:
             break
         user += ("\n\nAn earlier draft had sentences that failed these checks; write it again without them:\n"
                  + "\n".join(f"- {b['sentence']} ({'; '.join(b['problems'])})" for b in bad))
+    # A lead that passed in one draft and a top item that passed in the other are both used (dry run, Nov 16: the
+    # first draft kept only its top item, the second only its lead, and the email went out with no lead). Each
+    # sentence was checked on its own; the number limit is checked again on the pair.
+    if len(merged) > len(best or {}) and len(NUMBER_TOKENS.findall(" ".join(s.text for s in merged.values()))) <= MAX_NUMBERS:
+        best = merged
+        report.append({"topic": key, "combined": [s.text for s in merged.values()]})
     if log:
         for x in report:
             log(x)
@@ -396,19 +413,109 @@ class ItemNote(BaseModel):
     quote: str
 
 
+class ShortNote(BaseModel):
+    note: str
+
+
 NOTE_SYSTEM = P["job_note"]
 NOTE_MAX = 25   # words, as the prompt asks; like the other topics' one-line "what it does"
+NOTE_SHORTEN_TO = 16   # what a too-long note's one retry asks for: well under NOTE_MAX (Haiku can't count words)
+TOO_LONG = "longer than"
 
 
-def item_note(title: str, agency: str, text: str) -> str | None:
-    """One plain line on what the job does, or None when it fails a check (its quote isn't in the posting, it
-    talks about its inputs, it has quotation marks, or it runs over NOTE_MAX words). None means the job is still
+def _department_form(ph: str, corpus: str) -> bool:
+    """"Interior Department" for "Department of the Interior", "Energy Department" for "Department of Energy"."""
+    m = re.fullmatch(r"(.+?) Department", ph)
+    return bool(m) and any(_has(f"Department of {x}{m.group(1)}", corpus) for x in ("", "the "))
+
+
+def _name_ok(ph: str, corpus: str) -> bool:
+    """A name from a note is in the posting: as written, without a possessive ("Army's Pacific" as "Army Pacific"), as
+    "X Department", or as "X's Y" where X and Y are each in the posting and Y is itself a name of two words or more
+    ("Coast Guard's Communications Program Division"). A one-word Y must come with X as the posting writes them:
+    "Air Force's Central" is not Air Forces Central."""
+    if _has(ph, corpus) or _has(ph.replace("'s ", " ").replace("’s ", " "), corpus) or _department_form(ph, corpus):
+        return True
+    m = re.fullmatch(r"(.+?)['’]s (.+)", ph)
+    return bool(m) and len(m.group(2).split()) >= 2 and _name_ok(m.group(1), corpus) and _name_ok(m.group(2), corpus)
+
+
+def note_problems(note: str, quote: str, title: str, agency: str, text: str) -> list[str]:
+    """Problems with a one-line job note; empty means it may be used. Every name in it (a capitalized phrase after the
+    first word) must be in the posting as written: a note once called Air Forces Central (AFCENT) "the Air Force's
+    Central command" (2026-11-30)."""
+    t = note.strip()
+    out = []
+    if not quote_in(quote, text):
+        out.append("its supporting quote is not in the posting")
+    if META.search(t):
+        out.append("refers to its own inputs")
+    if QUOTE_MARK.search(t):
+        out.append("quotation marks")
+    corpus = f"{title} | {agency} | {text}"
+    for m in CAPS.finditer(t):
+        words = m.group(0).strip(".'").split()
+        if m.start() == 0:
+            words = words[1:]
+        ph = re.sub(r"['’]s$", "", " ".join(words).strip(".'"))
+        # a place joined on ("U.S. Coast Guard in Washington"): each side is its own name
+        for part in re.split(r"\s+(?:in|on)\s+", ph):
+            if not part or norm(part) in ALWAYS_OK or _name_ok(part, corpus):
+                continue
+            # an acronym run on to a name ("Forest Service IT"): the acronym and the rest are each checked
+            words = part.split()
+            caps = [w for w in words if re.fullmatch(r"[A-Z&]{2,}", w)]
+            rest = " ".join(w for w in words if w not in caps)
+            if caps and all(_has(w, corpus) for w in caps) and (not rest or _name_ok(rest, corpus)):
+                continue
+            out.append(f"name not in the posting as written: {part}")
+    if len(t.split()) > NOTE_MAX:
+        out.append(f"{TOO_LONG} {NOTE_MAX} words ({len(t.split())})")
+    return out
+
+
+def only_too_long(problems: list[str]) -> bool:
+    return bool(problems) and all(p.startswith(TOO_LONG) for p in problems)
+
+
+def shorten_note(note: str) -> str:
+    """One cheap call (shorten_model) for a note whose only problem is its length; the caller checks the result."""
+    s = _parse(ShortNote, P["note_shorten"].format(max=NOTE_SHORTEN_TO), note, effort="low", max_tokens=4000,
+               model=SHORTEN_MODEL)
+    return " ".join(s.note.split())
+
+
+def item_note(title: str, agency: str, text: str, log=None) -> str | None:
+    """One plain line on what the job does, or None when it fails a check (note_problems: its quote isn't in the
+    posting, it talks about its inputs, it has quotation marks, it names something the posting doesn't, or it runs
+    over NOTE_MAX words). A note that fails ONLY on length gets one cheap shorter try (shorten_note), checked again;
+    a note that fails anything else is written again once with the problems listed. None means the job is still
     listed, just without the line."""
-    n = _parse(ItemNote, NOTE_SYSTEM, f"Title: {title}\nAgency: {agency}\n\nAnnouncement:\n{text[:12000]}",
-               effort="low", max_tokens=1500)
-    ok = (quote_in(n.quote, text) and not META.search(n.note) and not QUOTE_MARK.search(n.note)
-          and len(n.note.split()) <= NOTE_MAX)
-    return n.note.strip() if ok else None
+    user = f"Title: {title}\nAgency: {agency}\n\nAnnouncement:\n{text[:12000]}"
+    tries = []
+    for attempt in (1, 2):
+        n = _parse(ItemNote, NOTE_SYSTEM, user, effort="low", max_tokens=1500)
+        problems = note_problems(n.note, n.quote, title, agency, text)
+        tries.append({"note": n.note, "problems": problems})
+        if not problems:
+            return n.note.strip()
+        if only_too_long(problems):
+            try:
+                short = shorten_note(n.note)
+            except Exception as exc:   # the retry is a nicety: a failed call leaves the job without a line
+                tries.append({"shorten": f"not tried: {type(exc).__name__}"})
+                break
+            p2 = note_problems(short, n.quote, title, agency, text)
+            tries.append({"shorter": short, "problems": p2})
+            if not p2:
+                return short
+            break
+        if attempt == 1:
+            user += ("\n\nAn earlier note failed these checks; write it again without them:\n- "
+                     + n.note + " (" + "; ".join(problems) + ")")
+    if log:
+        log({"note_dropped": title, "tries": tries})
+    return None
 
 
 # ── Worst job titles ──────────────────────────────────────────────────────

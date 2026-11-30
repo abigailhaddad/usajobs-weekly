@@ -98,7 +98,8 @@ def test_classify_keeps_one_label_per_listed_posting(monkeypatch):
 def post(cn, title, agency="Agency A", paths=("The public",), days=2, early=False, copies=1, plan="GS", hi="14"):
     return {"usajobsControlNumber": cn, "positionTitle": title, "hiringAgencyName": agency, "hiringDepartmentName": "D",
             "payScale": plan, "minimumGrade": hi, "maximumGrade": hi, "copies": copies, "open_days": days,
-            "closed_early": early, "hiringPaths": json.dumps([{"hiringPath": p} for p in paths]),
+            "closed_early": early, "positionOpenDate": "2026-11-16", "positionCloseDate": "2026-12-01",
+            "hiringPaths": json.dumps([{"hiringPath": p} for p in paths]),
             "positionLocations": json.dumps([{"positionLocationCity": "Denver", "positionLocationState": "Colorado",
                                               "positionLocationCountry": "United States"}]),
             "text": "x Remote job No Duties Help Does the work. Requirements Help y"}
@@ -113,7 +114,8 @@ def test_counts_are_made_in_code_and_add_up_with_copies():
     assert "Open to the public (hiring path 'The public'): 1. Not open to the public" in counts
     assert "groups: 4. Listing the hiring path 'Internal to an agency': 3." in counts
     assert "closed the day it opened: 3" in counts and "expiration date earlier than open date: 1" in counts
-    assert digest.startswith("[1] Nurse | Agency A (D) | GS-14 | Denver, Colorado | 3 identical postings")
+    assert digest.startswith("[1] Nurse | Agency A (D) | GS-14 | Denver, Colorado | 3 identical postings"
+                             " | closed the day it opened (listed to close Dec 1)")
     assert "Duties: Does the work." in digest
 
 
@@ -243,22 +245,61 @@ def test_length_caps():
     assert synth.SHOW == 5 and not hasattr(run, "DUTY_MAX")   # every senior tech job gets a duty quote
 
 
-def test_job_note_over_25_words_falls_back_to_no_line(monkeypatch):
-    """2026-11-29: senior tech's one-line notes ran 30-40 words with no cap. Over llm.NOTE_MAX (25) words the note
-    is not used (item_note returns None), so the job is listed without it, never dropped."""
+def test_job_note_over_25_words_gets_one_shorter_try_then_no_line(monkeypatch):
+    """2026-11-29: senior tech's one-line notes ran 30-40 words, so llm.NOTE_MAX (25) was set. 2026-11-30: three notes
+    (INSCOM director, CMS cybersecurity, SANDBLASTER) were dropped at 27 words. A note that fails ONLY on length now
+    gets one cheap shorter try (shorten_model), checked again; if that fails too the job is listed without a line."""
     from usajobs_weekly import render
     text = "Duties Help Leads the agency's cloud migration and security. Requirements Help"
+    q = "Leads the agency's cloud migration and security."
     long_note = ("Leads the agency's move of its computer systems to cloud services, sets security rules for those "
                  "systems, manages the staff who run them, and reports progress to senior agency leaders every quarter.")
     assert len(long_note.split()) > llm.NOTE_MAX
-    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.ItemNote(note=long_note,
-                                                                      quote="Leads the agency's cloud migration and security."))
+
+    def fake(short):
+        calls = []
+        def parse(model_cls, system, user, **k):
+            calls.append((model_cls.__name__, k.get("model")))
+            if model_cls is llm.ShortNote:   # Haiku thinks first: 400 tokens came back empty (dry run, Nov 30)
+                assert k["max_tokens"] >= 2000
+            return llm.ShortNote(note=short) if model_cls is llm.ShortNote else llm.ItemNote(note=long_note, quote=q)
+        return parse, calls
+    parse, calls = fake("Moves the agency's computer systems to cloud services and sets their security rules.")
+    monkeypatch.setattr(llm, "_parse", parse)
+    assert llm.item_note("IT Specialist", "Agency", text) == \
+        "Moves the agency's computer systems to cloud services and sets their security rules."
+    assert calls == [("ItemNote", None), ("ShortNote", llm.SHORTEN_MODEL)]      # one shorten call, on the cheap model
+    assert "16" in llm.P["note_shorten"].format(max=llm.NOTE_SHORTEN_TO)
+    parse, calls = fake(long_note)                     # still too long: no line, and no third call
+    monkeypatch.setattr(llm, "_parse", parse)
+    assert llm.item_note("IT Specialist", "Agency", text) is None and len(calls) == 2
+    parse, calls = fake("Runs cloud work for Accenture.")    # shorter but names what the posting doesn't: no line
+    monkeypatch.setattr(llm, "_parse", parse)
+    assert llm.item_note("IT Specialist", "Agency", text) is None
+    def boom(model_cls, system, user, **k):            # the shorten call fails: no line, nothing raised
+        if model_cls is llm.ShortNote:
+            raise RuntimeError("api down")
+        return llm.ItemNote(note=long_note, quote=q)
+    monkeypatch.setattr(llm, "_parse", boom)
     assert llm.item_note("IT Specialist", "Agency", text) is None
     ok = " ".join(["word"] * (llm.NOTE_MAX - 1)) + " cloud."
-    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.ItemNote(note=ok,
-                                                                      quote="Leads the agency's cloud migration and security."))
+    monkeypatch.setattr(llm, "_parse", lambda *a, **k: llm.ItemNote(note=ok, quote=q))
     assert llm.item_note("IT Specialist", "Agency", text) == ok          # exactly 25 words: kept
     r = {"usajobsControlNumber": "1", "positionTitle": "IT Specialist", "hiringAgencyName": "Agency",
          "payScale": "GS", "minimumGrade": "15", "maximumGrade": "15"}
     assert render.bullet(render.item(r, "", None)) == [f"- {render.item(r).line}"]   # listed, no note line
     assert "at most 25 words" in llm.NOTE_SYSTEM
+
+
+def test_only_a_length_failure_gets_the_shorter_try(monkeypatch):
+    text = "Duties Help Leads the agency's cloud migration and security. Requirements Help"
+    long_bad = "Runs " + "cloud " * 30 + "work for Accenture."         # too long AND a name the posting lacks
+    calls = []
+    def parse(model_cls, system, user, **k):
+        calls.append(model_cls.__name__)
+        return llm.ItemNote(note=long_bad, quote="Leads the agency's cloud migration and security.")
+    monkeypatch.setattr(llm, "_parse", parse)
+    logged = []
+    assert llm.item_note("IT Specialist", "Agency", text, log=logged.append) is None
+    assert calls == ["ItemNote", "ItemNote"]          # written again once with the problems; never shortened
+    assert "Accenture" in str(logged[0]["tries"][0]["problems"])

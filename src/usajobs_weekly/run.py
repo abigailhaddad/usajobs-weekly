@@ -76,7 +76,7 @@ def senior_tech_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     note = {}  # control number -> one plain line on what the job does, resting on a sentence in that posting
     if use_llm and n:
         for cn, t, title, ag in zip(df["usajobsControlNumber"], df["text"], df["positionTitle"], df["hiringAgencyName"]):
-            x = llm.item_note(title, ag, str(t))
+            x = llm.item_note(title, ag, str(t), log=log)
             if x:
                 note[cn] = x
         log({"senior_tech_notes": {"shown": len(note), "jobs": len(df),
@@ -96,12 +96,7 @@ def short_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     from . import llm
     df = sel.collapse(sel.short_window(wk)).sort_values(["open_days", "positionTitle"])
     n = int(df["copies"].sum())
-
-    def window(d: int) -> str:
-        return T["closed_same_day"] if d == 0 else T["window"].format(days=d)
-    items = [render.item(r, f" — {window(int(r['open_days']))}"
-                         + (T["closed_early"] if r["closed_early"] and int(r["open_days"]) > 0 else ""))
-             for _, r in df.iterrows()]
+    items = [render.item(r, f" — {render.how_long_open(r)}") for _, r in df.iterrows()]
     lead = top = None
     if use_llm and n:
         _, d0 = synth.blink_facts(df, {})
@@ -119,7 +114,7 @@ def weird_part(wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> Part:
     n = int(df["copies"].sum())
     items = []
     for _, r in df.iterrows():
-        note = llm.item_note(r["positionTitle"], r["hiringAgencyName"], r["text"]) if use_llm else None
+        note = llm.item_note(r["positionTitle"], r["hiringAgencyName"], str(r["text"]), log=log) if use_llm else None
         items.append(render.item(r, "", note))   # how rare the series is stays on the methods page, not per job
     lead = top = None
     if use_llm and n:
@@ -195,7 +190,14 @@ def titles_part(wk: pd.DataFrame, use_llm: bool) -> Part:
             if p is None:
                 dropped.append(r["usajobsControlNumber"])
                 continue
-            items.append(render.item(r, f" ({b.kind})", T["plain_title"].format(plain=p.plain)))
+            # The title as posted (all caps is the point here). A title several postings share: the line and the
+            # plain title are about the one linked posting, and the count is how many postings use the title.
+            copies = int(r["copies"])
+            kind = (T["title_kind_shared"].format(kind=b.kind, copies=copies) if copies > 1
+                    else T["title_kind"].format(kind=b.kind))
+            plain = (T["plain_title_one"].format(cn=r["usajobsControlNumber"], plain=p.plain) if copies > 1
+                     else T["plain_title"].format(plain=p.plain))
+            items.append(render.item(r, kind, plain, as_written=True, show_copies=False))
             if len(items) == tt.SHOW:
                 break
         log({"titles": {"distinct": len(d), "picked": len(picks), "shown": len(items), "left_out": dropped}})
@@ -254,8 +256,28 @@ def _pick_top(parts: list[Part]) -> tuple[render.Item | None, str | None]:
     return None, None
 
 
+def gloss_first_use(top, parts: list[Part]) -> list[str]:
+    """A pay plan's gloss on its first use in the email, reading order (the top item first); returns the non-GS plans
+    seen with no gloss on file (for the log)."""
+    seen, missing = set(), set()
+    order = ([top] if top else []) + [x for p in parts for _, _, xs in p.blocks for x in xs
+                                       if isinstance(x, render.Item) and x is not top]
+    for it in order:
+        if not it.plan or it.plan in seen:
+            continue
+        if it.gloss:              # an item without one (the titles section, or no gloss on file) doesn't use it up
+            seen.add(it.plan)
+            it.add_gloss()
+        elif it.plan != "GS" and it.plan not in T["pay_plans"]:
+            missing.add(it.plan)
+    return sorted(missing)
+
+
 def assemble(key: str, parts: list[Part], claude: bool) -> str:
     top, sentence = _pick_top(parts)
+    missing = gloss_first_use(top, parts)
+    if missing:
+        log({"pay_plans_with_no_gloss": missing})
 
     def lines(xs):
         out = []

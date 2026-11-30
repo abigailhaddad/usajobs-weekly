@@ -16,7 +16,7 @@ from .render import TEXT
 URL = "https://huggingface.co/datasets/abigailhaddad/usajobs-scraping/resolve/main/data/{}.parquet"
 
 WEEK_COLUMNS = [
-    "usajobsControlNumber", "positionTitle", "hiringAgencyName", "hiringDepartmentName", "payScale",
+    "usajobsControlNumber", "positionTitle", "hiringAgencyName", "hiringDepartmentName", "hiringSubelementName", "payScale",
     "minimumGrade", "maximumGrade", "minimumSalary", "maximumSalary", "salaryType", "hiringPaths",
     "jobCategories", "positionOpeningStatus", "positionOpenDate", "positionCloseDate", "positionExpireDate",
     "announcementClosingTypeDescription", "positionLocations", "text",
@@ -40,6 +40,40 @@ def _read(urls: list[str], columns: list[str], where: str) -> pd.DataFrame:
     return con.execute(f"SELECT {cols} FROM read_parquet([{files}], union_by_name=true) WHERE {where}").df()
 
 
+# USAJobs catch-all names in hiringAgencyName that say nothing about who is hiring (checked 2026-11-30 over Sep 1 -
+# Nov 30, 2026: the only agency names that are also department names, plus the one other catch-all found by searching
+# for "other", "misc", "various", "unknown"). "Other Agencies and Independent Organizations" (720 postings) sits over
+# State, Energy, Education, NASA and others; "Non-DOD And Other Support" (14) over the Air Force.
+BUCKET_AGENCIES = {"Other Agencies and Independent Organizations", "Non-DOD And Other Support"}
+
+
+def _blank(s: pd.Series) -> pd.Series:
+    return s.isna() | s.astype(str).str.strip().isin(["", "nan", "None"])
+
+
+def office(v) -> str | None:
+    """hiringSubelementName when it reads as a name ("Office of the Chief Information Officer (OCIO)"); None when blank,
+    masked, or an all-caps unit code ("AFELM PROG RES OF", "16 AIR FORCE AF")."""
+    s = " ".join(str(v or "").split())
+    if not s or s in ("nan", "None", "DATA MASKED") or not any(c.islower() for c in s):
+        return None
+    return s
+
+
+def agency_names(df: pd.DataFrame) -> pd.Series:
+    """hiringAgencyName, except a blank or catch-all one (BUCKET_AGENCIES), which becomes the department and, when it
+    has a readable one, the office ("Department of Energy, Office of the Chief Information Officer (OCIO)")."""
+    agency = df["hiringAgencyName"]
+    swap = _blank(agency) | agency.isin(BUCKET_AGENCIES)
+    dept = df["hiringDepartmentName"].where(~_blank(df["hiringDepartmentName"]))
+    sub = df["hiringSubelementName"] if "hiringSubelementName" in df else pd.Series(None, index=df.index)
+    named = [TEXT["agency_office"].format(department=d, office=o) if isinstance(d, str) and (o := office(s)) and o != d
+             else d for d, s in zip(dept, sub)]
+    out = agency.where(~swap, pd.Series(named, index=df.index, dtype=object))
+    # a catch-all with no department keeps its name rather than going blank
+    return out.where(out.notna() | ~agency.isin(BUCKET_AGENCIES), agency)
+
+
 def load_week(week_start: dt.date) -> pd.DataFrame:
     """Postings whose positionOpenDate falls in the 7 days from week_start (a Monday)."""
     end = week_start + dt.timedelta(days=7)
@@ -48,10 +82,8 @@ def load_week(week_start: dt.date) -> pd.DataFrame:
                f"left(positionOpenDate, 10) >= '{week_start}' AND left(positionOpenDate, 10) < '{end}'")
     df = df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
     # 270 of 43,644 postings (Sep 28 – Nov 22, 2026) have no hiringAgencyName but do have a department
-    # (e.g. "Department of the Air Force"); without this they print as "nan".
-    blank = df["hiringAgencyName"].isna() | df["hiringAgencyName"].astype(str).str.strip().isin(["", "nan", "None"])
-    df.loc[blank, "hiringAgencyName"] = df.loc[blank, "hiringDepartmentName"]
-    df["hiringAgencyName"] = df["hiringAgencyName"].fillna(TEXT["agency_not_given"])
+    # (e.g. "Department of the Air Force"); without this they print as "nan". A catch-all name is treated the same.
+    df["hiringAgencyName"] = agency_names(df).fillna(TEXT["agency_not_given"])
     return df
 
 

@@ -75,7 +75,7 @@ def test_senior_tech_groups_by_department_not_hiring_office(monkeypatch):
 
 
 def test_claude_s_top_pick_opens_the_email_and_is_not_repeated(monkeypatch):
-    monkeypatch.setattr(llm, "item_note", lambda title, agency, text: f"Note on {title}.")
+    monkeypatch.setattr(llm, "item_note", lambda title, agency, text, **k: f"Note on {title}.")
     monkeypatch.setattr(llm, "classify", lambda *a, **k: {})
     # digest order is email order: Department of Justice (2 jobs) first, so posting 2 is the FBI job
     monkeypatch.setattr(llm, "synthesis", lambda key, digest, counts, rows, *a, **k: llm.Opening(

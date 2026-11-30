@@ -29,3 +29,56 @@ def distinct_titles(wk: pd.DataFrame) -> pd.DataFrame:
     first = d.drop_duplicates("_k").set_index("_k")
     out = first.assign(positionTitle=as_written, copies=d.groupby("_k").size()).reset_index()
     return out.sort_values("_k").reset_index(drop=True)
+
+
+# ── All-caps titles, shown in title case (every list but the plain-language titles section) ──────────────────────
+# The user (2026-11-30): "SUPV IT SPECIALIST (PLCYPLN)", "IT PROGRAM MANAGER", "DIRECTOR OF STAFF" read as shouting in
+# senior tech and Schedule Policy/Career. Only a title with no lowercase letter at all is changed. A word stays in
+# capitals when it is an acronym or code: in KEEP_CAPS, has a digit, has no vowel (PLCYPLN), is a Roman numeral, or
+# isn't an English word and is short (HR, SAPR) or a short word in parentheses that doesn't end like an English word
+# (MCCS, but not NEUROPSYCHOLOGY). Checked by eye on a sample of the 1,193 distinct all-caps titles of Nov 16-29, 2026.
+KEEP_CAPS = {"it", "ai", "us", "usa", "hr", "ic", "cio", "cto", "ciso", "cfo", "coo", "sap", "va", "dod", "gs", "md",
+             "rn", "lpn", "eeo", "ems", "hvac", "sme", "nco", "dir", "ops", "tsa", "faa", "nasa", "fbi", "cbp", "ice",
+             # OPM's 2210 specialty codes, written in parentheses after the title
+             "plcypln", "infosec", "sysanalysis", "appsw", "os", "network", "datamgt", "inet", "sysadmin", "custspt",
+             "entarch", "projmgt"}
+SPELL_OUT = {"supv", "supvy", "asst", "assoc", "spec", "mgr", "admin", "tech", "coord", "sr", "jr"}  # abbreviations
+SMALL = {"of", "and", "the", "for", "in", "to", "a", "an", "on", "at", "with", "or", "by", "as"}
+ENGLISH_END = re.compile(r"(?:ology|ics|line|tion|ment|ing|ist|er|al)$")
+ROMAN = re.compile(r"(?i)^(?:i{1,3}|iv|v|vi{1,3}|ix|x)$")
+
+
+def _word(w: str, first: bool, in_parens: bool, words: set[str]) -> str:
+    low = w.lower()
+    bare = low.strip(".")
+    if not re.search(r"[a-z]", low):
+        return w
+    if bare in SPELL_OUT:
+        return low[:1].upper() + low[1:]
+    if (bare in KEEP_CAPS or re.search(r"\d", w) or not re.search(r"[aeiou]", bare) or ROMAN.match(bare)
+            or (bare not in words and (len(bare) <= 4 or (in_parens and len(bare) <= 8 and not ENGLISH_END.search(bare))))):
+        return w
+    if bare in SMALL and not first:
+        return low
+    return low[:1].upper() + low[1:]
+
+
+def display_title(t) -> str:
+    """An all-caps title in title case, keeping acronyms and codes in capitals; any other title as written."""
+    s = str(t or "")
+    if re.search(r"[a-z]", s) or not re.search(r"[A-Z]", s):
+        return s
+    from .edits import dictionary
+    words = dictionary()
+    out, depth, first = [], 0, True
+    for piece in re.split(r"([A-Za-z0-9][A-Za-z0-9.&'\-]*)", s):
+        if piece and re.match(r"[A-Za-z0-9]", piece):
+            if re.search(r"\d", piece):          # a model or code (UH-72A, NF-02, GS-0830-12): as written
+                out.append(piece)
+            else:
+                out.append("-".join(_word(w, first and i == 0, depth > 0, words) for i, w in enumerate(piece.split("-"))))
+            first = False
+        else:
+            depth += piece.count("(") - piece.count(")")
+            out.append(piece)
+    return "".join(out)

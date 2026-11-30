@@ -11,7 +11,8 @@ import yaml
 from topic_mail import footer, how_url
 
 from .methods import REPO
-from .select import grade
+from .select import GS_LIKE, SALARY_RULE_PLANS, grade, gs_range
+from .titles import display_title
 
 TEXT = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text(encoding="utf-8"))["text"]   # every word code writes
 
@@ -27,11 +28,56 @@ def job_url(cn) -> str:
     return f"https://www.usajobs.gov/job/{cn}"
 
 
+def _grade_text(v):
+    """A grade as shown: "04" -> 4; a letter band as written ("J" for FAA FV-J); None when blank or 0."""
+    g = grade(v)
+    if g is not None:
+        return g or None
+    s = str(v or "").strip().upper()
+    return s if s and s not in ("NAN", "NONE") else None
+
+
 def grade_label(r) -> str:
-    lo, hi, plan = grade(r.get("minimumGrade")), grade(r.get("maximumGrade")), r.get("payScale") or ""
-    if (lo is None and hi is None) or (lo in (0, None) and hi in (0, None)):   # "ST-00": senior plans have no grade
+    lo, hi, plan = _grade_text(r.get("minimumGrade")), _grade_text(r.get("maximumGrade")), r.get("payScale") or ""
+    if lo is None and hi is None:   # "ST-00": senior plans have no grade
         return str(plan)
+    lo = lo if lo is not None else hi
     return f"{plan}-{lo}" if lo == hi or hi is None else f"{plan}-{lo}–{hi}"
+
+
+def pay_gloss(r) -> str | None:
+    """A short plain gloss for a non-GS pay plan (text pay_plans), with its GS equivalent from pay_equivalents.yaml
+    when the posting's grade has one; None for GS and for plans with no gloss on file."""
+    plan = str(r.get("payScale") or "").strip().upper()
+    name = TEXT["pay_plans"].get(plan)
+    if not name:
+        return None
+    rng = None
+    if _grade_text(r.get("minimumGrade")) == _grade_text(r.get("maximumGrade")) and plan not in GS_LIKE:
+        rng = gs_range(plan, r.get("maximumGrade"), r.get("hiringAgencyName"), r.get("text"))
+    pay = r.get("minimumSalary")
+    if plan in SALARY_RULE_PLANS and r.get("salaryType") == "Per Year" and pay is not None and not pd.isna(pay) and pay > 0:
+        return TEXT["pay_gloss_equiv"].format(name=name, equiv=TEXT["equiv_salary"].format(pay=float(pay)))
+    lo, hi = rng or (None, None)
+    if lo is None or (lo <= 15 < hi):        # no equivalent on file, or a band running past GS-15: the name only
+        return name
+    equiv = (TEXT["equiv_senior"] if lo > 15 else TEXT["equiv_one"].format(lo=lo) if lo == hi
+             else TEXT["equiv_range"].format(lo=lo, hi=hi))
+    return TEXT["pay_gloss_equiv"].format(name=name, equiv=equiv)
+
+
+def how_long_open(r) -> str:
+    """Blink: how long a posting was open (r has open_days, closed_early, positionOpenDate, positionCloseDate):
+    closed the same day or closed after N days (each with the date it was listed to close), or open N days when it
+    ran to its listed close. A posting that closed early is never described by a window it didn't have."""
+    d, early = int(r["open_days"]), bool(r["closed_early"])
+    unit = TEXT["day"] if d == 1 else TEXT["days"]
+    out = (TEXT["closed_same_day"] if d == 0 else (TEXT["closed_after"] if early else TEXT["open_for"]).format(days=d, unit=unit))
+    if early:
+        c = pd.to_datetime(str(r["positionCloseDate"])[:10]).date()
+        o = pd.to_datetime(str(r["positionOpenDate"])[:10]).date()
+        out += TEXT["listed_close"].format(date=f"{c:%b} {c.day}" + (f", {c.year}" if c.year != o.year else ""))
+    return out
 
 
 def week_label(start: dt.date) -> str:
@@ -43,22 +89,46 @@ def week_label(start: dt.date) -> str:
 @dataclass
 class Item:
     """One listed posting: its line (title as plain text, the control number as the link), an optional note under
-    it, and optional sub-bullets (worst-edited errors). Escaped already."""
+    it, and optional sub-bullets (worst-edited errors). Escaped already. plan / gloss: its pay plan and that plan's
+    gloss; fields: what the line was made from, so assemble() can add the gloss on the plan's first use."""
     cn: str
     line: str
     note: str | None = None
     sub: list[str] = field(default_factory=list)
+    plan: str = ""
+    gloss: str | None = None
+    fields: dict | None = None
+
+    def add_gloss(self) -> None:
+        """The gloss after the grade; a "(3 postings)" count joins it in one parenthetical, never two in a row."""
+        if not (self.fields and self.gloss):
+            return
+        f = dict(self.fields)
+        if f["copies"]:
+            f["grade"] += TEXT["pay_gloss_copies"].format(gloss=esc(self.gloss), copies=f["n_copies"])
+            f["copies"] = ""
+        else:
+            f["grade"] += TEXT["pay_gloss"].format(gloss=esc(self.gloss))
+        self.line = TEXT["line"].format(**f)
 
 
-def item(r, extra: str = "", note: str | None = None, sub: list[str] | None = None) -> Item:
+def item(r, extra: str = "", note: str | None = None, sub: list[str] | None = None, as_written: bool = False,
+         show_copies: bool = True) -> Item:
+    """as_written: the title exactly as posted (the plain-language titles section); otherwise an all-caps title is
+    shown in title case (titles.display_title). The titles section gets no pay gloss either: its parentheses are the
+    title's problem, and a gloss would stack a second one."""
     copies = int(r.get("copies") or 1)
     cn = str(r["usajobsControlNumber"])
-    text = TEXT["line"].format(title=esc(r["positionTitle"]),
-                               agency=esc(r["hiringAgencyName"] or r.get("hiringDepartmentName")),
-                               grade=grade_label(r), extra=extra,
-                               copies=TEXT["copies"].format(copies=copies) if copies > 1 else "",
-                               cn=cn, url=job_url(cn))
-    return Item(cn, text, esc(note) if note else None, list(sub or []))
+    title = r["positionTitle"] if as_written else display_title(r["positionTitle"])
+    count = TEXT["copies"].format(copies=copies) if copies > 1 and show_copies else ""
+    if count and extra.endswith(")"):    # "(listed to close Nov 25) (2 postings)": one parenthetical instead
+        extra, count = extra[:-1] + TEXT["copies_joined"].format(copies=copies) + ")", ""
+    fields = dict(title=esc(title), agency=esc(r["hiringAgencyName"] or r.get("hiringDepartmentName")),
+                  grade=grade_label(r), extra=extra, copies=count,
+                  cn=cn, url=job_url(cn), n_copies=copies)
+    return Item(cn, TEXT["line"].format(**fields), esc(note) if note else None, list(sub or []),
+                plan=str(r.get("payScale") or "").strip().upper(), gloss=None if as_written else pay_gloss(r),
+                fields=fields)
 
 
 def bullet(it: Item) -> list[str]:

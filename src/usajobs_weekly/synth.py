@@ -169,9 +169,7 @@ def blink_facts(df: pd.DataFrame, labels: dict[int, str]) -> tuple[str, str]:
         f"Agencies with the most postings: {agency_counts(df)}."])
     lines = []
     for i, (_, r) in enumerate(df.iterrows()):
-        x = int(r["open_days"])
-        lines.append(digest_line(i + 1, r, f" | open {x} day{'s' if x != 1 else ''}"
-                                 + (render.TEXT["closed_early"] if r["closed_early"] else "")
+        lines.append(digest_line(i + 1, r, f" | {render.how_long_open(r)}"
                                  + f" | hiring paths: {', '.join(hiring_paths(r['hiringPaths'])) or 'not given'}"
                                  + (f" | kind: {labels.get(i + 1, 'not labelled')}" if labels else "")))
     return counts, "\n".join(lines)

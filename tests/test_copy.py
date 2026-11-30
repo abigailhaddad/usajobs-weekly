@@ -3,7 +3,8 @@ into the code, every key there is used, and each topic's Buttondown tag is writt
 The footer's words are topic-mail's (its text.yaml).
 
 The code check scans the whole source, comments included (literals=False). topics.<key>.tag / .subject are read by
-topic key in run.py, so the children of topics are not looked up by name."""
+topic key in run.py, so the children of topics are not looked up by name; pay_plans.<plan> likewise by pay plan
+(render.pay_gloss)."""
 from pathlib import Path
 
 from topic_mail import checks
@@ -19,7 +20,7 @@ def test_no_text_typed_into_code():
 
 
 def test_every_text_key_is_used():
-    assert not checks.unused_text_keys(TEXT, CODE, skip=("topics",))
+    assert not checks.unused_text_keys(TEXT, CODE, skip=("topics", "pay_plans"))   # pay_plans: read by plan code
 
 
 def test_topic_keys_read_by_key():

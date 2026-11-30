@@ -5,6 +5,7 @@
 # voice_extra.<key>.
 # spc_unused: kept for llm.classify_spc, which run.py no longer calls (Schedule Policy/Career is decided by rule).
 model: claude-opus-5-5
+shorten_model: claude-haiku-5-5   # the one cheap retry for a note that is only too long (llm.item_note)
 labels:
   senior_tech:
   - cybersecurity
@@ -77,6 +78,8 @@ prompts:
       appears (a misspelled word, a doubled word), but without quotation marks.
     - Pick the most specific, concrete example for the top item; the lead line groups the rest.
     - Never use he, she, his or her for the person in a job; write "the person", "the job" or rephrase.
+    - Don't span a range with from ... to ... (from one agency to another, from one kind of work to another): name
+      what the jobs are. Use plain everyday verbs, not figures of speech (squared with, a far cry from).
     - No adjectives like "striking", "notable", "interesting" or "remarkable". No advice to the reader, no
       "you", no exclamation marks, no closing summary. Never refer to the counts, the postings you were given,
       the list or the data.
@@ -93,7 +96,7 @@ prompts:
     senior-tech: |-
       These are senior (GS-15 or equivalent and up at both ends of the advertised range, or senior pay plans) federal tech jobs. Lead: what kinds of work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. Top item: one specific role: its title, agency and place, and what the person will actually do, in plain words.
     short: |-
-      These are GS-14-and-up federal jobs that were open for applications 1 day or less. Lead: what kinds of jobs get windows this short and at which agencies. Top item: one specific example (title, agency, place, what the person will do in plain words).
+      These are GS-14-and-up federal jobs that were open for applications 1 day or less. Lead: what kinds of jobs closed this fast and at which agencies. Top item: one specific example (title, agency, place, what the person will do in plain words). Say how long a posting was open the way its digest line does (closed the day it opened, closed after 1 day, open 1 day); a posting that closed before its listed date never had a 1-day window.
     weird: |-
       These are federal jobs in rarely posted occupations. Lead: what makes this week's set odd, in words. Top item: the oddest job, with its title, agency, place and what the person actually does, in plain words. No numbers.
     edits: |-
@@ -107,7 +110,8 @@ prompts:
     You write one short plain sentence (at most 25 words) about a single federal job posting, for readers outside
     government who may never have heard of the job. Say what the person in the job actually does, from the
     announcement's own duties text, in your own plain words: no quotation marks. No adjectives of your own, no
-    jokes. Also give the sentence from the announcement your note rests on, copied character for character, in
+    jokes. Name organizations, commands, offices and places only as the posting writes them, and don't expand an
+    abbreviation the posting doesn't spell out (Air Forces Central is not Central Command). Also give the sentence from the announcement your note rests on, copied character for character, in
     quote (it is checked against the posting and not shown).
   bad_titles: |-
     You review this week's federal job titles from USAJobs for plain language: would someone
@@ -118,6 +122,10 @@ prompts:
     say what the job is ("Interdisciplinary"), and titles stacking several jobs. Don't pick titles that are just
     long but clear, ordinary professional names (Nurse, Attorney), or standard abbreviations everyone knows (IT).
     Pick different problems, not ten of the same kind. Give each title's number and the kind of problem.
+  note_shorten: |-
+    This one-sentence note about a federal job is a few words too long. Rewrite it in at most {max} words: cut at
+    least a third of its words. Use only words and facts already in the note; add nothing and change no name. Keep
+    it one plain sentence, ending with a period, with no quotation marks.
   plain_title: |-
     Write a plain-language title (at most 8 words) for one federal job, for someone outside
     government, from what its Duties section says the person does. Not a joke, not an explanation, just a title.
@@ -182,18 +190,25 @@ text:
     top: Top item                          # over the opening item, which is not repeated below
     short: Opened this week, open 1 day or less
     weird: Weird jobs                      # usajobs-oddities sections: weird, titles, edits
-    titles: Still Not Plain Language Job Titles
+    titles: Still not plain language job titles
     edits: Worst-edited job postings
     edits_most: The most errors this week
     edits_template: The same error in many postings this week
-    spc_is: This position is in Schedule Policy/Career
-    spc_maybe: May be, or only under a condition
+    spc_is: In Schedule Policy/Career
+    spc_maybe: Possibly in Schedule Policy/Career (the posting says it may be, or only under a condition)
   # one listed posting: the title stays plain text and the control number is the link (never a whole title in blue)
   line: "{title}, {agency}, {grade}{extra}{copies} · [{cn}]({url})"
   copies: " ({copies} postings)"
+  copies_joined: "; {copies} postings"     # added inside a parenthetical the line already ends with
+  # Blink: how long a posting was open. Three cases, never called a "window" when it closed early (the user, 2026-11-30):
+  #   closed the same day, closed after N days (each with the date it was listed to close), or open N days when it ran
+  #   to its listed close.
   closed_same_day: closed the day it opened
-  window: "{days}-day window"
-  closed_early: ", closed early"
+  closed_after: "closed after {days} {unit}"
+  open_for: "open {days} {unit}"
+  day: day
+  days: days
+  listed_close: " (listed to close {date})"
   error_one: " — {n} error"
   error_many: " — {n} errors"
   error: "{error} → {fix} ({kind})"        # no quotation marks in list lines
@@ -201,5 +216,90 @@ text:
   more_errors: "…and {n} more"
   template_error: "{match}: copied into {postings} postings ([example]({url}))"
   plain_title: "In plain words: {plain}"
+  # a title several postings share: the line and the plain title are about the one linked posting
+  title_kind: " ({kind})"
+  title_kind_shared: " ({kind}; the title of {copies} postings this week)"
+  plain_title_one: "In plain words, for posting {cn}: {plain}"
   not_live_checked: " (live page not checked)"
   agency_not_given: Agency not given
+  # a USAJobs catch-all agency name replaced by the department (data.py): the department, then the office if given
+  agency_office: "{department}, {office}"
+  # Pay plans: a short gloss after a non-GS plan's first use in an email ("CT-14 (CFTC pay scale)"). The GS grades
+  # after the comma come from pay_equivalents.yaml, which cites a source for each; a plan judged by its salary
+  # instead (CT, NB, CG ...: select.salary_meets) gets the posting's starting pay. A plan not listed here gets no gloss, and the run log says so.
+  pay_gloss: " ({gloss})"
+  pay_gloss_copies: " ({gloss}; {copies} postings)"   # with a repeat count: one parenthetical, not two
+  pay_gloss_equiv: "{name}, {equiv}"
+  equiv_one: "equal to GS-{lo}"
+  equiv_range: "GS-{lo} to GS-{hi}"
+  equiv_senior: "higher than GS-15"
+  equiv_salary: "pay starts at ${pay:,.0f} a year"   # plans judged by salary: why a CT-14 counts as GS-15 and up
+  pay_plans:
+    GG: same grades as GS
+    GL: GS grades for law enforcement
+    GP: GS grades with physician pay
+    GM: same grades as GS
+    FG: FAA, same grades as GS
+    GW: GS grades for wildland firefighters
+    ES: Senior Executive Service
+    SL: senior level
+    ST: senior scientist or technical expert
+    EX: Executive Schedule
+    IE: Defense Intelligence Senior Executive Service
+    IP: Defense Intelligence Senior Level
+    SO: SEC senior pay plan
+    SW: TSA senior executive
+    CT: Commodity Futures Trading Commission pay scale
+    CG: FDIC pay scale
+    CM: FDIC manager pay scale
+    NB: Office of the Comptroller of the Currency pay scale
+    CU: NCUA pay scale
+    VH: Farm Credit Administration pay scale
+    SK: SEC pay scale
+    CN: CFPB pay scale
+    IR: IRS manager pay band
+    SV: TSA pay band
+    FV: FAA pay band
+    EN: NNSA pay band
+    NN: NNSA pay band
+    NQ: NNSA pay band
+    NH: Defense acquisition pay band
+    NJ: Defense acquisition pay band
+    NK: Defense acquisition pay band
+    ND: Navy lab pay band
+    NT: Defense lab pay band
+    DP: Defense lab pay band
+    DB: Defense lab pay band
+    DE: Defense lab pay band
+    NG: Defense lab pay band
+    NC: Defense lab pay band
+    NP: Defense lab pay band
+    NR: Defense lab pay band
+    NM: Defense lab pay band
+    DT: Defense lab pay band
+    DA: Defense lab pay band
+    DS: Defense lab pay band
+    DG: Defense lab pay band
+    DJ: Defense lab pay band
+    DK: Defense lab pay band
+    DR: Defense lab pay band
+    DO: Defense lab pay band
+    NO: Defense lab pay band
+    NV: NNSA pay band
+    BN: NNSA pay band
+    MC: Millennium Challenge Corporation pay scale
+    CL: federal courts pay scale
+    JS: judiciary pay scale
+    IA: Defense intelligence pay band
+    ZP: Commerce pay band
+    ZA: Commerce pay band
+    ZS: Commerce pay band
+    ZT: Commerce pay band
+    AD: pay set by the agency
+    VM: VA physician and dentist pay
+    VN: VA nurse pay
+    WG: hourly wage grade
+    WL: hourly wage leader
+    WS: hourly wage supervisor
+    NF: Defense nonappropriated fund pay band
+    FP: Foreign Service pay
