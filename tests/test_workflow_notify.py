@@ -61,3 +61,9 @@ def test_scheduled_dispatch_passes_no_topics(tmp_path):
                               capture_output=True, text=True, check=True).stdout
     assert args("schedule", "") == args("workflow_dispatch", "true") == "<--mode><send>"
     assert args("workflow_dispatch", "false") == "<--topics><a,b><--mode><send>"
+
+
+def test_only_the_worker_schedules_the_run():
+    # GitHub's schedule fired hours late or not at all; the newsletter-cron Worker's dispatch is the only scheduled run,
+    # so a GitHub schedule would only add a late second run.
+    assert set(WF[True]) == {"workflow_dispatch"}

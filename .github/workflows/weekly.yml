@@ -1,8 +1,8 @@
-# Builds the USAJobs topic emails for one week. Scheduled Tuesdays 14:00 UTC for the previous Monday–Sunday
-# (a day's slack so Sunday's postings are in the mirror). A scheduled run SENDS only when the repository variable
-# SEND_ENABLED is "true"; otherwise it saves drafts. Manual runs use the inputs below. The newsletter-cron Worker
-# (abigailhaddad/topic-mail cron-trigger/) starts the run on time with a dispatch, scheduled: true, which acts exactly as
-# the scheduled run.
+# Builds the USAJobs topic emails for one week. The newsletter-cron Worker (abigailhaddad/topic-mail cron-trigger/)
+# starts the scheduled run Tuesdays at 9:00 am Eastern, for the previous Monday–Sunday (a day's slack so Sunday's
+# postings are in the mirror), with a dispatch, scheduled: true. GitHub's own schedule is not used: it ran hours late.
+# A scheduled run SENDS only when the repository variable SEND_ENABLED is "true"; otherwise it saves drafts. Manual
+# runs use the inputs below.
 #
 # Secrets: ANTHROPIC_API_KEY (the LLM steps), BUTTONDOWN_API_KEY (only for draft/send/example),
 # PREVIEW_TO (the address that gets example test copies; a secret so it stays out of public logs).
@@ -10,8 +10,6 @@
 name: Weekly topics
 
 on:
-  schedule:
-    - cron: "0 14 * * 2"
   workflow_dispatch:
     inputs:
       week:
