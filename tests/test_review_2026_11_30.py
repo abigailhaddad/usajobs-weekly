@@ -259,3 +259,20 @@ def test_blink_says_when_a_job_had_an_application_cap():
     plain = {**base, "announcementClosingTypeDescription": "Closing Date",
              "text": "Exceptions to the salary cap may be considered. DODI 1400.25, volume 300."}
     assert render.how_long_open(plain) == "closed after 1 day (listed to close Dec 8)"
+
+
+def test_every_email_opens_with_what_it_includes(monkeypatch):
+    # Abigail, 2026-12-01: a quick line at the top saying what we filter on (occupation, grade, ...).
+    import re as _re
+    from test_house_rules import build
+    for key in run.TOPICS:
+        body = build(key, monkeypatch)["body"]
+        first = body.split("\n\n", 1)[0]
+        assert first.startswith(("Jobs that opened ", "From jobs that opened ")), (key, first)
+        assert _re.search(r"[A-Z][a-z]+ \d+", first), first                      # names the week
+    # the numbers in the lines are the ones the code selects with
+    st = run.scope_line("senior-tech", dt.date(2026, 11, 23))
+    assert set(_re.findall(r"\b(\d{4})\b", st)) - {"2026"} == sel.TECH_SERIES and "GS-15" in st
+    sh = run.scope_line("short", dt.date(2026, 11, 23))
+    assert f"GS-{sel.BLINK_MIN_GRADE} " in sh and "1 day or less" in sh and sel.BLINK_MAX_DAYS == 2
+    assert f"fewer than {run.RARE_BELOW} times" in run.scope_line("usajobs-oddities", dt.date(2026, 11, 23))

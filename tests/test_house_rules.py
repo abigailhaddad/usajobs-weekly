@@ -87,7 +87,7 @@ def test_claude_s_top_pick_opens_the_email_and_is_not_repeated(monkeypatch):
     e = build("senior-tech", monkeypatch, use_llm=True)
     check_rules(e)
     b = e["body"]
-    assert b.startswith("Security and data work.\n\n## Top item\n\nIT Specialist (SYSADMIN), Federal Bureau of Investigation")
+    assert b.split("\n\n", 1)[1].startswith("Security and data work.\n\n## Top item\n\nIT Specialist (SYSADMIN), Federal Bureau of Investigation")
     assert "The top job is IT Specialist (SYSADMIN)." in b and b.count("[2](") == 1
     assert "Note on IT Specialist (INFOSEC)." in b                # the others keep their own line
 

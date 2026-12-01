@@ -191,11 +191,11 @@ def top_lines(it: Item, sentence: str | None = None) -> list[str]:
 
 
 def body(lead: str | None, top: list[str] | None, blocks: list[tuple[int, str | None, list[str] | None]], slug: str,
-         claude: bool = False) -> str:
+         claude: bool = False, scope: str | None = None) -> str:
     """The email body: the lead (if any), the top-item heading (text headings.top) over the opening item, then blocks of (heading level,
     heading or None, lines), ending in one line: topic-mail's footer, with "Written with Claude." when the email has
     any Claude-written or Claude-picked text (claude=True). What code checks is on the methods page."""
-    out = [lead, ""] if lead else []
+    out = ([esc(scope), ""] if scope else []) + ([lead, ""] if lead else [])   # scope: what the email includes
     if top:
         out += [f"## {TEXT['headings']['top']}", ""] + top + [""]
     for level, head, lines in blocks:     # lines None: the heading alone; empty: the block is left out

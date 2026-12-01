@@ -108,9 +108,19 @@ def short_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     return Part([(2, H["short"], items)], n, lead, top)
 
 
+RARE_BELOW = 10   # weird jobs: an occupation (series) posted fewer than this many times in the prior year
+
+
+def scope_line(key: str, week: dt.date) -> str:
+    """The email's first line: what it includes, from the same constants the selection uses (text scope.<key>)."""
+    return T["scope"][key].format(week=render.week_label(week), grade=sel.BLINK_MIN_GRADE if key == "short" else 15,
+                                  days="1 day" if sel.BLINK_MAX_DAYS == 2 else f"{sel.BLINK_MAX_DAYS - 1} days",
+                                  rare=RARE_BELOW)
+
+
 def weird_part(wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> Part:
     from . import llm
-    df = sel.collapse(sel.weird_jobs(wk, sel.rare_series_counts(history))).sort_values("prior_year_count")
+    df = sel.collapse(sel.weird_jobs(wk, sel.rare_series_counts(history), below=RARE_BELOW)).sort_values("prior_year_count")
     n = int(df["copies"].sum())
     items = []
     for _, r in df.iterrows():
@@ -280,7 +290,7 @@ def gloss_first_use(top, parts: list[Part]) -> list[str]:
     return sorted(missing)
 
 
-def assemble(key: str, parts: list[Part], claude: bool) -> str:
+def assemble(key: str, parts: list[Part], claude: bool, scope: str | None = None) -> str:
     top, sentence = _pick_top(parts, key)
     if top is not None:
         top.add_department()          # above the department headings, the top item names its department itself
@@ -305,7 +315,7 @@ def assemble(key: str, parts: list[Part], claude: bool) -> str:
             sub = [(lvl, h, lines(xs)) for lvl, h, xs in p.blocks]
             if any(ls for _, _, ls in sub):          # a section with nothing left to list is left out, lead and all
                 blocks += [(2, p.head, [p.lead] if p.lead else None)] + sub
-    return render.body(lead, render.top_lines(top, sentence) if top else None, blocks, key, claude=claude)
+    return render.body(lead, render.top_lines(top, sentence) if top else None, blocks, key, claude=claude, scope=scope)
 
 
 def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> dict | None:
@@ -320,7 +330,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
         parts = [weird_part(wk, history, use_llm), titles_part(wk, use_llm), edits_part(wk, use_llm)]
     n = 0 if any(p.preview for p in parts) else sum(p.n for p in parts)
     claude = use_llm and key != "spc"
-    body = assemble(key, parts, claude=claude)
+    body = assemble(key, parts, claude=claude, scope=scope_line(key, week))
     top, sentence = _pick_top(parts, key)     # the item the email opens with (assemble shows it under the top heading)
     text = wk.loc[wk["usajobsControlNumber"].astype(str) == top.cn, "text"] if top is not None else []
     subj = subject.make(name, top, sentence, " ".join(str(x) for x in text), write=claude, log=log)
