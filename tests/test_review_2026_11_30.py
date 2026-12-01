@@ -269,10 +269,11 @@ def test_every_email_opens_with_what_it_includes(monkeypatch):
         body = build(key, monkeypatch)["body"]
         first = body.split("\n\n", 1)[0]
         assert first.startswith(("Jobs that opened ", "From jobs that opened ")), (key, first)
-        assert _re.search(r"[A-Z][a-z]+ \d+", first), first                      # names the week
+        assert not _re.search(r"\b20\d\d\b|(?:January|February|March|April|May|June|July|August|September|October"
+                              r"|November|December) \d", first), first           # no dates (2026-12-01)
     # the numbers in the lines are the ones the code selects with
     st = run.scope_line("senior-tech", dt.date(2026, 11, 23))
-    assert set(_re.findall(r"\b(\d{4})\b", st)) - {"2026"} == sel.TECH_SERIES and "GS-15" in st
+    assert set(_re.findall(r"\b(\d{4})\b", st)) == sel.TECH_SERIES and "GS-15" in st
     sh = run.scope_line("short", dt.date(2026, 11, 23))
     assert f"GS-{sel.BLINK_MIN_GRADE} " in sh and "1 day or less" in sh and sel.BLINK_MAX_DAYS == 2
     assert f"fewer than {run.RARE_BELOW} times" in run.scope_line("usajobs-oddities", dt.date(2026, 11, 23))
