@@ -229,14 +229,14 @@ text:
     edits_template: The same error in many postings this week
     spc_is: In Schedule Policy/Career
     spc_maybe: Possibly in Schedule Policy/Career (the posting says it may be, or only under a condition)
-  # The first line of each email (2026-12-01, the user: say what we filter on). Fixed text, filled from the same
+  # The first line of each email (2026-12-01, the user): only the filters a reader couldn't guess, not the method. Fixed text, filled from the same
   # constants the code selects with (select.TECH_SERIES, BLINK_MAX_DAYS, BLINK_MIN_GRADE, the weird-jobs cutoff);
   # tests check the numbers match. No dates (the user, 2026-12-01).
   scope:
-    senior-tech: "Jobs that opened this week in five tech occupations (IT management 2210, computer science 1550, computer engineering 0854, data science 1560, operations research 1515) whose lowest advertised grade is GS-{grade} or the equivalent. Cancelled postings are left out."
-    short: "Jobs that opened this week and were open {days} or less, in any occupation, whose lowest advertised grade is GS-{grade} or the equivalent. Cancelled postings are left out."
-    spc: "Jobs that opened this week whose posting says the position is in Schedule Policy/Career, then ones that say it may be. Postings that mention Schedule Policy/Career only in passing (for example, in who may apply) aren't listed."
-    usajobs-oddities: "From jobs that opened this week: jobs in an occupation posted fewer than {rare} times in the year before, job titles that are hard to understand (picked by Claude, checked on USAJobs), and the postings with the most errors (found by a screen, confirmed on the live page by Claude)."
+    senior-tech: "Jobs in IT management (2210), computer science (1550), computer engineering (0854), data science (1560) and operations research (1515) whose lowest advertised grade is GS-{grade} or the equivalent."
+    short: "Jobs open {days} or less, in any occupation, whose lowest advertised grade is GS-{grade} or the equivalent."
+    spc: "Jobs whose posting says the position is in Schedule Policy/Career, then ones that say it may be."
+    usajobs-oddities: "Jobs in an occupation posted fewer than {rare} times in the past year, hard-to-understand job titles, and the postings with the most errors."
   # one listed posting: the title stays plain text and the control number is the link (never a whole title in blue)
   line: "{title}, {agency}, {grade}{extra}{copies} · [{cn}]({url})"
   copies: " ({copies} postings)"

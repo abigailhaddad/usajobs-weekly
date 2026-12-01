@@ -268,7 +268,7 @@ def test_every_email_opens_with_what_it_includes(monkeypatch):
     for key in run.TOPICS:
         body = build(key, monkeypatch)["body"]
         first = body.split("\n\n", 1)[0]
-        assert first.startswith(("Jobs that opened ", "From jobs that opened ")), (key, first)
+        assert first == run.scope_line(key, dt.date(2026, 11, 23)) and first.startswith("Jobs "), (key, first)
         assert not _re.search(r"\b20\d\d\b|(?:January|February|March|April|May|June|July|August|September|October"
                               r"|November|December) \d", first), first           # no dates (2026-12-01)
     # the numbers in the lines are the ones the code selects with
