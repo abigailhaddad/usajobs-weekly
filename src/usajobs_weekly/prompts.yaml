@@ -166,7 +166,8 @@ prompts:
     - Plain words, sentence case, no ending period.
 
     Format: say what the job is, then the one fact that makes it the top item (for a job that closed fast, how fast;
-    for a badly edited posting, its errors). Leave out the grade, pay and location unless that is the fact. Example
+    for a badly edited posting, its errors). Leave out the grade, pay and location unless that is the fact. Never mention
+    how many postings or copies a job has: "(2 postings)" is bookkeeping, not news. Example
     shape: 'VA physician posting closed after 1 day'.
 
     Give THREE options, from longest to shortest, each a complete subject. The first may be up to {max}

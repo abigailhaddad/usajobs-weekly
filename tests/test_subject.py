@@ -160,3 +160,12 @@ def test_fallback_never_ends_mid_phrase():
     assert fb("Upholsterer", 50) == "Upholsterer, Veterans Health Administration"
     assert fb("Supervisory Economic Sanctions Licensing Analyst", 41) == "Economic Sanctions Licensing Analyst"
     assert fb("IT Specialist (INFOSEC)", 40) == "IT Specialist (INFOSEC)"
+
+
+def test_a_subject_never_leads_with_how_many_postings_a_job_has():
+    # 2026-12-01 preview of the Nov 23 senior-tech email
+    from usajobs_weekly import subject
+    card = "IT Program Manager, Office of Justice Programs, Department of Justice, GS-15 (2 postings)"
+    assert any(p.startswith("posting count") for p in subject.problems("DOJ IT program manager posted in two copies", card, "", 70))
+    assert any(p.startswith("posting count") for p in subject.problems("DOJ IT program manager has 2 postings", card, "", 70))
+    assert not any(p.startswith("posting count") for p in subject.problems("VA physician posting closed after 1 day", card, "", 70))

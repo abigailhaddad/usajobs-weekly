@@ -109,6 +109,10 @@ def fallback(it, n: int) -> str:
     return cut(" ".join(words), n)
 
 
+COPIES = re.compile(r"(?i)\b(?:(?:two|three|four|several|multiple|\d+)\s+(?:postings|copies|announcements)|in (?:two|\d+) "
+                    r"copies|posted twice|twice posted|duplicate postings?)\b")
+
+
 def problems(text: str, card_text: str, posting_text: str, n: int) -> list[str]:
     """Problems with a model-written subject (empty list = fine)."""
     t = " ".join(text.split())
@@ -117,6 +121,10 @@ def problems(text: str, card_text: str, posting_text: str, n: int) -> list[str]:
         out.append(f"longer than {n} characters ({len(t)})")
     if DATE.search(t) or WEEK.search(t):
         out.append(f"a date: {(DATE.search(t) or WEEK.search(t)).group(0)}")
+    # 2026-12-01 preview: "DOJ IT program manager posted in two copies" led with the listing's "(2 postings)" note
+    # instead of what the job is (an IT program manager for the agency's foundation-model products)
+    if COPIES.search(t):
+        out.append(f"posting count: {COPIES.search(t).group(0)}")
     if re.search(r"[!?]", t):
         out.append("question or exclamation mark")
     if llm.QUOTE_MARK.search(t):
