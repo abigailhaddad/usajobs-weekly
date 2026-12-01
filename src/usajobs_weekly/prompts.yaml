@@ -242,6 +242,11 @@ text:
   day: day
   days: days
   listed_close: " (listed to close {date})"
+  # Blink: an application cap (2026-12-01, the user: say for each job whether it had one). USAJobs closing type
+  # "Applicant Cut-Off"; the number is from the posting's own sentence "This job will close when we have received N
+  # applications" (or "limited to the first N applications"). Shown only for a capped job.
+  app_cap: "capped at {n} applications"
+  app_cap_no_number: "capped at a number of applications the posting doesn't give"
   error_one: " — {n} error"
   error_many: " — {n} errors"
   error: "{error} → {fix} ({kind})"        # no quotation marks in list lines

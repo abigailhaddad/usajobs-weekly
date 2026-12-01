@@ -237,3 +237,25 @@ def test_the_top_item_names_its_department():
                                                     agency="Department of Energy, Office of the CIO"))) is None
     assert render.department_to_show(pd.Series(post(5, "X", dept="Other Agencies and Independent Organizations",
                                                     agency="Small Business Administration"))) is None
+
+
+def test_blink_says_when_a_job_had_an_application_cap():
+    # Abigail, 2026-12-01: say for each Blink job whether it had an application cap. Week of Nov 23: 894182200 and
+    # 894404100 were USAJobs "Applicant Cut-Off" with "This job will close when we have received 10 / 100 applications";
+    # the other nine were "Closing Date" with no cap wording on their pages.
+    base = {"open_days": 1, "closed_early": True, "positionOpenDate": "2026-11-25", "positionCloseDate": "2026-12-08"}
+    capped = {**base, "announcementClosingTypeDescription": "Applicant Cut-Off",
+              "text": "Open date: 11/25/2026 Closed date: 11/26/2026 This job will close when we have received 10 "
+                      "applications which may be sooner than the closing date."}
+    assert render.how_long_open(capped) == "closed after 1 day (listed to close Dec 8; capped at 10 applications)"
+    same_day = {**capped, "open_days": 0, "closed_early": False,
+                "text": "This job will close when we have received 1,000 applications which may be sooner"}
+    assert render.how_long_open(same_day) == "closed the day it opened (capped at 1,000 applications)"
+    limit = {**base, "announcementClosingTypeDescription": "Closing Date",
+             "text": "Application Limit: This vacancy is limited to the first 25 applications received."}
+    assert "capped at 25 applications" in render.how_long_open(limit)
+    no_number = {**base, "announcementClosingTypeDescription": "Applicant Cut-Off", "text": "Duties ..."}
+    assert "capped at a number of applications the posting doesn't give" in render.how_long_open(no_number)
+    plain = {**base, "announcementClosingTypeDescription": "Closing Date",
+             "text": "Exceptions to the salary cap may be considered. DODI 1400.25, volume 300."}
+    assert render.how_long_open(plain) == "closed after 1 day (listed to close Dec 8)"

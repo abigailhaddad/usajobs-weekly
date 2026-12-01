@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass, field
 
 from pathlib import Path
@@ -66,6 +67,21 @@ def pay_gloss(r) -> str | None:
     return TEXT["pay_gloss_equiv"].format(name=name, equiv=equiv)
 
 
+_CAP_RES = [re.compile(r"close when we have received\s+([\d,]+)\s+applications", re.I),
+            re.compile(r"limited to the first\s+([\d,]+)\s+(?:qualified\s+)?applications", re.I)]
+
+
+def application_cap(r) -> str | None:
+    """Blink: "capped at N applications" when the posting's closing type is USAJobs' "Applicant Cut-Off" or its text
+    says it closes at N applications; None otherwise. N comes only from the posting's text, never guessed."""
+    text = str(r.get("text") or "")
+    n = next((int(m.group(1).replace(",", "")) for rx in _CAP_RES if (m := rx.search(text))), None)
+    cut_off = "cut-off" in str(r.get("announcementClosingTypeDescription") or "").lower()
+    if n:
+        return TEXT["app_cap"].format(n=f"{n:,}")
+    return TEXT["app_cap_no_number"] if cut_off else None
+
+
 def how_long_open(r) -> str:
     """Blink: how long a posting was open (r has open_days, closed_early, positionOpenDate, positionCloseDate):
     closed the same day or closed after N days (each with the date it was listed to close), or open N days when it
@@ -73,10 +89,14 @@ def how_long_open(r) -> str:
     d, early = int(r["open_days"]), bool(r["closed_early"])
     unit = TEXT["day"] if d == 1 else TEXT["days"]
     out = (TEXT["closed_same_day"] if d == 0 else (TEXT["closed_after"] if early else TEXT["open_for"]).format(days=d, unit=unit))
+    cap = application_cap(r)
     if early:
         c = pd.to_datetime(str(r["positionCloseDate"])[:10]).date()
         o = pd.to_datetime(str(r["positionOpenDate"])[:10]).date()
-        out += TEXT["listed_close"].format(date=f"{c:%b} {c.day}" + (f", {c.year}" if c.year != o.year else ""))
+        listed = TEXT["listed_close"].format(date=f"{c:%b} {c.day}" + (f", {c.year}" if c.year != o.year else ""))
+        out += listed[:-1] + f"; {cap})" if cap else listed       # one parenthetical: "(listed to close Dec 8; capped at 10 applications)"
+    elif cap:
+        out += f" ({cap})"
     return out
 
 
