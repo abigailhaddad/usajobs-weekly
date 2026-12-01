@@ -98,6 +98,15 @@ class Item:
     plan: str = ""
     gloss: str | None = None
     fields: dict | None = None
+    dept: str | None = None          # the hiringDepartmentName to add when the item stands alone (the top item)
+
+    def add_department(self) -> None:
+        """'Agency, Department' on the line (2026-12-01: the top item sits above the department headings, so on its own
+        it named only the agency, e.g. "Office of Justice Programs"). Before add_gloss, which formats from fields."""
+        if not (self.fields and self.dept) or self.fields.get("with_dept"):
+            return
+        self.fields = {**self.fields, "agency": f"{self.fields['agency']}, {esc(self.dept)}", "with_dept": True}
+        self.line = TEXT["line"].format(**self.fields)
 
     def add_gloss(self) -> None:
         """The gloss after the grade; a "(3 postings)" count joins it in one parenthetical, never two in a row."""
@@ -128,7 +137,21 @@ def item(r, extra: str = "", note: str | None = None, sub: list[str] | None = No
                   cn=cn, url=job_url(cn), n_copies=copies)
     return Item(cn, TEXT["line"].format(**fields), esc(note) if note else None, list(sub or []),
                 plan=str(r.get("payScale") or "").strip().upper(), gloss=None if as_written else pay_gloss(r),
-                fields=fields)
+                fields=fields, dept=department_to_show(r))
+
+
+# hiringDepartmentName values that say nothing about the parent (the field's own catch-alls)
+CATCH_ALL_DEPARTMENTS = {"Other Agencies and Independent Organizations", "Non-DOD And Other Support"}
+
+
+def department_to_show(r) -> str | None:
+    """The posting's hiringDepartmentName (the field itself, never a parent guessed from a name), unless it is blank,
+    a catch-all, or already in the agency name ("Department of the Air Force"; "Department of Energy, Office of ...")."""
+    d = " ".join(str(r.get("hiringDepartmentName") or "").split())
+    agency = str(r.get("hiringAgencyName") or "")
+    if not d or d in ("nan", "None") or d in CATCH_ALL_DEPARTMENTS or d.lower() in agency.lower():
+        return None
+    return d
 
 
 def bullet(it: Item) -> list[str]:

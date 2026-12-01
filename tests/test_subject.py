@@ -41,6 +41,9 @@ def test_no_built_subject_has_a_date_and_each_fits(monkeypatch):
         s = e["subject"]
         assert not subject.DATE.search(s) and "week" not in s.lower(), s
         assert len(s) <= subject.SUBJECT_MAX_CHARS, s
+        if key in run.NO_TOP:                                         # no top item: the topic's name alone
+            assert s == run.TOPICS[key]["name"], s
+            continue
         assert s.startswith(run.TOPICS[key]["name"] + ": "), s
         assert "…" not in s and not s.endswith(("...", ",", " the", " of")), s
 
@@ -112,7 +115,7 @@ def test_spc_never_asks_the_model(monkeypatch):
     called = []
     monkeypatch.setattr(subject, "CALL", lambda *a, **k: called.append(1))
     e = build("spc", monkeypatch, use_llm=True)
-    assert called == [] and e["subject"].startswith(run.TOPICS["spc"]["name"] + ": ")
+    assert called == [] and e["subject"] == run.TOPICS["spc"]["name"]      # no top item (2026-12-01): name alone
 
 
 def test_no_top_item_is_the_name_alone():

@@ -204,3 +204,36 @@ def test_a_lead_from_one_draft_and_a_top_item_from_the_other_are_both_used(monke
     monkeypatch.setattr(llm, "_parse", lambda *a, **k: next(drafts))
     o = llm.synthesis("short", "", "Postings: 1.", rows, set())
     assert o.lead == "Program management work closed fastest." and o.top == good_top.text and o.top_posting == 1
+
+
+def test_spc_has_no_top_item():
+    # Abigail, 2026-12-01: Schedule Policy/Career doesn't need a top item; every posting stays in its list.
+    a = run.render.Item("1", "A, X, GS-15 · [1](u)")
+    b = run.render.Item("2", "B, X, GS-15 · [2](u)")
+    body = run.assemble("spc", [run.Part([(2, "In Schedule Policy/Career", [a, b])])], claude=False)
+    assert "Top item" not in body
+    assert "A, X, GS-15" in body and "B, X, GS-15" in body
+    assert run._pick_top([run.Part([(2, "D", [a, b])])], "spc") == (None, None)
+    # other topics still get one
+    assert "Top item" in run.assemble("senior-tech", [run.Part([(2, "D", [a, b])])], claude=False)
+
+
+def test_the_top_item_names_its_department():
+    # Abigail, 2026-12-01: senior tech's top job sat above the department headings as "Office of Justice Programs"
+    # alone. The top item adds hiringDepartmentName; listed items keep their department heading instead.
+    from test_house_rules import post
+    ojp = render.item(pd.Series(post(1, "IT Program Manager", dept="Department of Justice",
+                                     agency="Office of Justice Programs")))
+    other = render.item(pd.Series(post(2, "IT Specialist", dept="Department of Justice", agency="Offices, Boards and Divisions")))
+    body = run.assemble("senior-tech", [run.Part([(2, "Department of Justice", [ojp, other])], top=("1", "A sentence."))],
+                        claude=False)
+    top = body.split("## Top item\n\n", 1)[1].split("\n\n", 1)[0]
+    assert "Office of Justice Programs, Department of Justice," in top
+    assert "Offices, Boards and Divisions, GS-15" in body          # a listed item: no department on its line
+    # not repeated when the agency is the department or already names it; never a catch-all
+    assert render.department_to_show(pd.Series(post(3, "X", dept="Department of the Air Force",
+                                                    agency="Department of the Air Force"))) is None
+    assert render.department_to_show(pd.Series(post(4, "X", dept="Department of Energy",
+                                                    agency="Department of Energy, Office of the CIO"))) is None
+    assert render.department_to_show(pd.Series(post(5, "X", dept="Other Agencies and Independent Organizations",
+                                                    agency="Small Business Administration"))) is None

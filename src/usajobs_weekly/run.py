@@ -240,9 +240,16 @@ def spc_part(wk: pd.DataFrame) -> Part:
     return Part([(2, H["spc_is"], is_items), (2, H["spc_maybe"], maybe_items)], n)
 
 
-def _pick_top(parts: list[Part]) -> tuple[render.Item | None, str | None]:
+# Topics whose email has no top item: every posting stays in its list (Abigail, 2026-12-01: Schedule Policy/Career
+# doesn't need one). Their subject is then the topic's name alone (subject.make with no top).
+NO_TOP = {"spc"}
+
+
+def _pick_top(parts: list[Part], key: str = "") -> tuple[render.Item | None, str | None]:
     """The top item: Claude's pick (with its sentence) from the first part that has one listed, else the first item
-    of the first part with any. It is taken out of its list, so it isn't repeated below."""
+    of the first part with any. It is taken out of its list, so it isn't repeated below. None for a NO_TOP topic."""
+    if key in NO_TOP:
+        return None, None
     def items(p):
         return [x for _, _, xs in p.blocks for x in xs if isinstance(x, render.Item)]
     for p in parts:
@@ -274,7 +281,9 @@ def gloss_first_use(top, parts: list[Part]) -> list[str]:
 
 
 def assemble(key: str, parts: list[Part], claude: bool) -> str:
-    top, sentence = _pick_top(parts)
+    top, sentence = _pick_top(parts, key)
+    if top is not None:
+        top.add_department()          # above the department headings, the top item names its department itself
     missing = gloss_first_use(top, parts)
     if missing:
         log({"pay_plans_with_no_gloss": missing})
@@ -312,7 +321,7 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
     n = 0 if any(p.preview for p in parts) else sum(p.n for p in parts)
     claude = use_llm and key != "spc"
     body = assemble(key, parts, claude=claude)
-    top, sentence = _pick_top(parts)     # the item the email opens with (assemble shows it under the top heading)
+    top, sentence = _pick_top(parts, key)     # the item the email opens with (assemble shows it under the top heading)
     text = wk.loc[wk["usajobsControlNumber"].astype(str) == top.cn, "text"] if top is not None else []
     subj = subject.make(name, top, sentence, " ".join(str(x) for x in text), write=claude, log=log)
     return {"topic": tag, "subject": subj, "body": body, "count": n, "edition": week.isoformat()}

@@ -55,6 +55,9 @@ def check_rules(e):
         assert text.isdigit() or text == "example", text              # never a whole title in blue
     for x in body.splitlines()[:-1]:                                  # the footer is topic-mail's
         assert not re.search(r"[\"“”]", x), x                         # no quotation marks
+    if e.get("slug") in run.NO_TOP:                                       # e.g. spc: no top item at all (2026-12-01)
+        assert "Top item" not in body
+        return
     assert "## Top item" in body
     top = body.split("## Top item\n\n", 1)[1].split("\n\n", 1)
     cn = re.search(r"\[(\d+)\]\(", top[0]).group(1)
@@ -63,7 +66,7 @@ def check_rules(e):
 
 def test_every_topic_follows_the_house_rules(monkeypatch):
     for key in run.TOPICS:
-        check_rules(build(key, monkeypatch))
+        check_rules({**build(key, monkeypatch), "slug": key})
 
 
 def test_senior_tech_groups_by_department_not_hiring_office(monkeypatch):
@@ -71,7 +74,8 @@ def test_senior_tech_groups_by_department_not_hiring_office(monkeypatch):
     heads = [x[3:] for x in b.splitlines() if x.startswith("## ") and x != "## Top item"]
     assert "Offices, Boards and Divisions" not in heads and "Federal Bureau of Investigation" not in heads
     assert set(heads) <= {"Department of Justice", "Department of Defense", "Other Agencies and Independent Organizations"}
-    assert "Offices, Boards and Divisions, GS-15" in b          # the agency stays on the line
+    assert "Offices, Boards and Divisions, Department of Justice, GS-15" in b   # the agency stays on the line (the
+    # top item, above the headings, also names its department: 2026-12-01)
 
 
 def test_claude_s_top_pick_opens_the_email_and_is_not_repeated(monkeypatch):

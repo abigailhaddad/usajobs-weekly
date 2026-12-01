@@ -36,7 +36,7 @@ def test_titles_topic_keeps_only_checked_picks(monkeypatch):
     assert e["count"] == 1 and e["topic"] == "USAJobs oddities"
     # two postings share the title: the plain title is said to be for the linked one, in one clause with the kind
     assert "In plain words, for posting 1: IT security policy chief" in e["body"]
-    assert "SUPV IT SPECIALIST (PLCYPLN), DISA, GS-15 (internal code; the title of 2 postings this week) · [1](" in e["body"]
+    assert "SUPV IT SPECIALIST (PLCYPLN), DISA, DoD, GS-15 (internal code; the title of 2 postings this week) · [1](" in e["body"]
     assert "(2 postings)" not in e["body"] and ") (" not in e["body"]
     assert "Written with Claude" in e["body"]
 
