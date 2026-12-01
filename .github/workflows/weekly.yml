@@ -1,6 +1,8 @@
 # Builds the USAJobs topic emails for one week. Scheduled Tuesdays 14:00 UTC for the previous Monday–Sunday
 # (a day's slack so Sunday's postings are in the mirror). A scheduled run SENDS only when the repository variable
-# SEND_ENABLED is "true"; otherwise it saves drafts. Manual runs use the inputs below.
+# SEND_ENABLED is "true"; otherwise it saves drafts. Manual runs use the inputs below. The newsletter-cron Worker
+# (abigailhaddad/topic-mail cron-trigger/) starts the run on time with a dispatch, scheduled: true, which acts exactly as
+# the scheduled run.
 #
 # Secrets: ANTHROPIC_API_KEY (the LLM steps), BUTTONDOWN_API_KEY (only for draft/send/example),
 # PREVIEW_TO (the address that gets example test copies; a secret so it stays out of public logs).
@@ -27,6 +29,10 @@ on:
         description: "Example: save labelled drafts and email a test copy to the PREVIEW_TO secret only (overrides mode)"
         type: boolean
         default: false
+      scheduled:
+        description: "Act as the scheduled run (used by the newsletter-cron Worker)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # commits posts/ after a real send, for the Federal Data Stories site
@@ -49,19 +55,21 @@ jobs:
       - run: pytest -q
       - name: Build the week
         # topic-mail's send-mode action turns the event and inputs into --mode/--example/--preview-to. A scheduled
-        # run builds all topics for the last full week; a dispatch passes its topics. A held send exits 3 and fails
+        # run (or a scheduled: true dispatch) builds all topics for the last full week; a dispatch passes its topics. A held send exits 3 and fails
         # the step.
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@7c65d3f1c9b25b140b2490a945640b1497d803ae
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@403906cd2f21644cdf8ec2ed8371ce395027fd9c
         env:
           TOPICS: ${{ inputs.topics }}
+          SCHEDULED: ${{ inputs.scheduled }}
           WEEK: ${{ inputs.week }}
         with:
           run: |
-            if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then set -- --topics "$TOPICS" "$@"; fi
+            if [ "$GITHUB_EVENT_NAME" != "schedule" ] && [ "$SCHEDULED" != "true" ]; then set -- --topics "$TOPICS" "$@"; fi
             usajobs-weekly "$@" --out out ${WEEK:+--week "$WEEK"} 2> >(tee out-stderr.log >&2)
           example: ${{ inputs.example }}
           mode: ${{ inputs.mode }}
           send-enabled: ${{ vars.SEND_ENABLED }}
+          scheduled: ${{ inputs.scheduled }}
           preview-to: ${{ secrets.PREVIEW_TO }}
       - name: Keep the emails and log
         if: always()
@@ -94,11 +102,12 @@ jobs:
   notify:
     needs: week
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@7c65d3f1c9b25b140b2490a945640b1497d803ae
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@403906cd2f21644cdf8ec2ed8371ce395027fd9c
     permissions:
       issues: write
     with:
       result: ${{ needs.week.result }}
+      scheduled: ${{ inputs.scheduled == true }}
       title: USAJobs weekly topics run failed
       example: ${{ inputs.example == true }}
       mode: ${{ inputs.mode || '' }}
