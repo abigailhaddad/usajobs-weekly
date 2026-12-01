@@ -1,12 +1,16 @@
 """Read USAJobs postings from the Hugging Face mirror (abigailhaddad/usajobs-scraping).
 
 One parquet per month, data/YYYY_MM.parquet: Historical API fields plus the announcement page text.
-A posting can sit in an earlier month's file when its open date moved later, so a week is read from
-its own month and the two before it, then filtered by positionOpenDate.
+A posting sits in one file only, and not always its open month's: when its open date moved later it stays in an
+earlier month's file, as far back as 41 months (and a few sit one month later). So every month file is read and the
+rows are filtered by positionOpenDate (month_files lists them).
 """
 from __future__ import annotations
 
 import datetime as dt
+import json
+import re
+import urllib.request
 
 import duckdb
 import pandas as pd
@@ -14,6 +18,8 @@ import pandas as pd
 from .render import TEXT
 
 URL = "https://huggingface.co/datasets/abigailhaddad/usajobs-scraping/resolve/main/data/{}.parquet"
+TREE = "https://huggingface.co/api/datasets/abigailhaddad/usajobs-scraping/tree/main/data"
+MONTH_FILE = re.compile(r"^data/(\d{4}_\d{2})\.parquet$")
 
 WEEK_COLUMNS = [
     "usajobsControlNumber", "positionTitle", "hiringAgencyName", "hiringDepartmentName", "hiringSubelementName", "payScale",
@@ -23,13 +29,23 @@ WEEK_COLUMNS = [
 ]
 
 
-def months_back(day: dt.date, n: int) -> list[str]:
-    """YYYY_MM for day's month and the n-1 months before it, oldest first."""
-    y, m, out = day.year, day.month, []
-    for _ in range(n):
-        out.append(f"{y}_{m:02d}")
-        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
-    return out[::-1]
+def month_files() -> list[str]:
+    """YYYY_MM of every month file in the mirror, oldest first, from the Hub's file listing (every page of it).
+
+    Reading only a week's month and the two before it (until 2026-12-01) missed postings whose open date had moved
+    later: re-run on 2026-12-01, the week of Nov 23, 2026 read 3,496 postings where the mirror holds 3,514 (850368000,
+    a TSA posting usajobs.gov shows as "Open 11/23/2026", sits in an older month's file). Weeks from Oct 5, 2026 on
+    missed 10 to 25 each. A failed or empty listing raises: the week is not read from a guessed list."""
+    out, url = [], TREE + "?limit=1000"
+    while url:
+        req = urllib.request.Request(url, headers={"User-Agent": "usajobs-weekly"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            out += [m.group(1) for x in json.load(r) if (m := MONTH_FILE.match(x.get("path") or ""))]
+            nxt = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link") or "")
+        url = nxt.group(1) if nxt else None
+    if not out:
+        raise RuntimeError(f"no month files listed at {TREE}")
+    return sorted(set(out))
 
 
 def _read(urls: list[str], columns: list[str], where: str) -> pd.DataFrame:
@@ -77,7 +93,7 @@ def agency_names(df: pd.DataFrame) -> pd.Series:
 def load_week(week_start: dt.date) -> pd.DataFrame:
     """Postings whose positionOpenDate falls in the 7 days from week_start (a Monday)."""
     end = week_start + dt.timedelta(days=7)
-    urls = [URL.format(m) for m in months_back(end - dt.timedelta(days=1), 3)]
+    urls = [URL.format(m) for m in month_files()]
     df = _read(urls, WEEK_COLUMNS,
                f"left(positionOpenDate, 10) >= '{week_start}' AND left(positionOpenDate, 10) < '{end}'")
     df = df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
@@ -90,8 +106,7 @@ def load_week(week_start: dt.date) -> pd.DataFrame:
 def load_history(week_start: dt.date, days: int = 365) -> pd.DataFrame:
     """Light columns for postings opened in the `days` before week_start (for "rare series")."""
     start = week_start - dt.timedelta(days=days)
-    n = (week_start.year - start.year) * 12 + week_start.month - start.month + 3
-    urls = [URL.format(m) for m in months_back(week_start, n)]
+    urls = [URL.format(m) for m in month_files()]
     df = _read(urls, ["usajobsControlNumber", "positionOpenDate", "jobCategories"],
                f"left(positionOpenDate, 10) >= '{start}' AND left(positionOpenDate, 10) < '{week_start}'")
     return df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
