@@ -7,6 +7,23 @@
 model: claude-opus-5-5
 shorten_model: claude-haiku-5-5   # the one cheap retry for a note that is only too long (llm.item_note)
 subject_model: claude-haiku-5-5   # the email subject, written for the top item after its checks (subject.py)
+# USD per million tokens (input, output), Anthropic list prices; llm.py prices every call with it (a model missing here
+# stops the run before the call). Opus 5.5 $4 / $20, Haiku 5.5 $0.10 / $0.50.
+price_per_mtok:
+  claude-opus-5-5: [4.0, 20.0]
+  claude-haiku-5-5: [0.10, 0.50]
+# cap_usd_per_run: the most Claude may cost in one run (every topic in one usajobs-weekly command), USD. Before each call
+#   llm.py refuses if the call's worst case (prompt at 3 characters a token, plus max_tokens of output) could pass it;
+#   after each call it adds up the real cost. Either way the run stops before any topic is written, drafted or sent,
+#   exits 4 and fails (llm.CapReached; Abigail, Dec 1, 2026). Set 2026-12-01. Evidence: no run before this one
+#   recorded what its calls cost (the Actions logs and artifacts have no usage; from now on the log's "claude_spend"
+#   line does). The 27 Actions runs that built (Nov 2026) were for the weeks of Nov 16 (24) and Nov 23 (3, the last
+#   the Dec 1 send, run 46662449608). Replaying both weeks' builds with a fake model (no API call) on the most-calls
+#   path gives every call's prompt and max_tokens: week of Nov 16, 118 calls (76 job notes, 10 copyedits, 18 plain
+#   titles, 8 openings, 2 label calls, 1 title pick, 3 subjects), $1.66 of input at 4 characters a token, $7.42 with
+#   every call at max_tokens and 3 characters a token; week of Nov 23, 90 calls, $1.24 and $6.03. Real spend is below
+#   the $7.42 ceiling; 22 is 3x that ceiling, so it is hit only when something is wrong.
+cap_usd_per_run: 22.0
 labels:
   senior_tech:
   - cybersecurity

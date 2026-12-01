@@ -24,6 +24,9 @@ from . import data, edits, render, subject, synth, verify
 from . import select as sel
 
 T = render.TEXT                  # every word of the emails: the text: section of prompts.yaml
+# exit code when the Claude spending limit is reached: not 3 (HELD_EXIT, a held send, which saves drafts), so the step
+# and the run fail
+CAP_EXIT = 4
 TOPICS = T["topics"]             # key: {tag: Buttondown tag, name: readable name, the subject's start}
 H = T["headings"]
 
@@ -389,6 +392,8 @@ def main(argv=None) -> int:
                     help="skip checking postings against usajobs.gov (dry runs only; draft and send always check)")
     ap.add_argument("--example", action="store_true",
                     help="label drafts as examples (subject and edition), so they never count as that week's edition")
+    ap.add_argument("--cap", type=float, help="this run's Claude spending limit in USD (default: cap_usd_per_run in "
+                                              "prompts.yaml)")
     a = ap.parse_args(argv)
     if a.preview_to and a.mode != "draft":
         ap.error("--preview-to needs --mode draft (a test copy of a draft, never a send)")
@@ -429,8 +434,20 @@ def main(argv=None) -> int:
                   "could not be checked on usajobs.gov", file=sys.stderr)
             a.mode = "draft"
             held = True
-    for k in keys:
-        e = build(k, week, wk, history, use_llm=not a.no_llm)
+    # Every topic is built before any is written or sent: reaching the Claude spending limit in the last topic stops
+    # the run before the first one goes out (llm.CapReached; Abigail, Dec 1, 2026).
+    from . import llm
+    llm.LEDGER = llm.Ledger(llm.CAP_USD if a.cap is None else a.cap)   # this run's spending, from zero
+    try:
+        built = [(k, build(k, week, wk, history, use_llm=not a.no_llm)) for k in keys]
+    except llm.CapReached as exc:
+        # nothing written, drafted, sent or posted; the run fails and the notify job opens an issue
+        print(f"::error::SPEND CAP REACHED, nothing sent: {exc}. The limit is set well above real spend "
+              f"(cap_usd_per_run in src/usajobs_weekly/prompts.yaml), so find out why the run cost that much before "
+              f"rerunning (--cap raises it for one run).", file=sys.stderr)
+        return CAP_EXIT
+    log({"claude_spend": llm.LEDGER.as_dict()})
+    for k, e in built:
         if e is None:
             continue
         (a.out / f"{week}_{k}.md").write_text(e["subject"] + "\n\n" + e["body"])

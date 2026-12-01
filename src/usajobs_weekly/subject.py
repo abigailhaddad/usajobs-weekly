@@ -181,6 +181,8 @@ def make(name: str, top, sentence: str | None, posting_text: str, write: bool, c
             opts = options(c, name, call)
             written, turned_down = choose(opts, c, posting_text, n)
             report.update(subject_options=opts, subject_chosen=written, subject_turned_down=turned_down)
+        except llm.CapReached:   # the spending limit stops the run (run.main), not a fallback subject
+            raise
         except Exception as exc:   # the subject is never worth a failed run: fall back
             report["subject_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
     s = TEXT["subject"].format(name=name, top=written or fallback(top, n))

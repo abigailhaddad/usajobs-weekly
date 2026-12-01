@@ -10,9 +10,17 @@
 4. Copyediting the worst-edited postings (copyedit): every error quoted word for word from the posting.
 
 Model, prompts and label sets: prompts.yaml. Structured outputs; low effort for the per-posting classification.
+
+Spend limit (Abigail, Dec 1, 2026): a run (every topic in one usajobs-weekly command) may spend at most
+cap_usd_per_run (prompts.yaml; --cap for one run). Before each call, _parse estimates its worst case (the prompt at 3
+characters a token, plus max_tokens of output) and refuses if that could take the run past the limit; after it, the
+real cost from the response's usage is added up. Either way CapReached is raised: run.main builds every topic before
+it writes or sends any, so it stops before anything is drafted, sent, posted or saved, and exits 4; the workflow step
+fails and the notify job opens an issue. No partial email.
 """
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -27,6 +35,57 @@ P = CONFIG["prompts"]
 MODEL = CONFIG["model"]
 SHORTEN_MODEL = CONFIG["shorten_model"]
 FALLBACK = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+# USD per million tokens (input, output) by model (prompts.yaml price_per_mtok)
+PRICES = {m: (float(v[0]), float(v[1])) for m, v in CONFIG["price_per_mtok"].items()}
+CAP_USD = float(CONFIG["cap_usd_per_run"])
+CHARS_PER_TOKEN = 3   # for the up-front estimate; English prose runs about 4, so 3 overestimates the input
+
+
+class CapReached(RuntimeError):
+    """The run's Claude spending limit (cap_usd_per_run, or --cap) was reached, or the next call could pass it."""
+
+
+def price(model: str) -> tuple[float, float]:
+    """A model with no price stops the run before the call: its cost could not be counted against the limit."""
+    if model not in PRICES:
+        raise CapReached(f"no price for model {model!r} in prompts.yaml price_per_mtok, so its cost can't be counted")
+    return PRICES[model]
+
+
+class Ledger:
+    """What this run's Claude calls cost so far, against its limit. run.main starts a new one for each run."""
+
+    def __init__(self, cap: float = CAP_USD):
+        self.cap, self.usd, self.calls, self.tokens_in, self.tokens_out = float(cap), 0.0, 0, 0, 0
+
+    def check(self, model: str, chars: int, max_tokens: int, what: str) -> None:
+        """Refuse up front: raise if the call's worst case could take the run past the cap."""
+        pin, pout = price(model)
+        est = (math.ceil(chars / CHARS_PER_TOKEN) * pin + max_tokens * pout) / 1e6
+        if self.usd + est > self.cap:
+            raise CapReached(f"{what}: the next call (worst case ${est:.3f}) could take Claude spend from "
+                             f"${self.usd:.3f} past the run's limit ${self.cap:.2f}")
+
+    def add(self, model: str, usage, what: str) -> None:
+        """Add what a call really cost (cache reads and writes at the full input price); raise past the cap."""
+        pin, pout = price(model)
+        tin = sum(int(getattr(usage, k, 0) or 0) for k in ("input_tokens", "cache_read_input_tokens",
+                                                            "cache_creation_input_tokens"))
+        tout = int(getattr(usage, "output_tokens", 0) or 0)
+        self.usd += (tin * pin + tout * pout) / 1e6
+        self.calls += 1
+        self.tokens_in += tin
+        self.tokens_out += tout
+        if self.usd > self.cap:
+            raise CapReached(f"{what}: Claude spend ${self.usd:.3f} passed the run's limit ${self.cap:.2f} "
+                             f"after {self.calls} calls")
+
+    def as_dict(self) -> dict:
+        return {"calls": self.calls, "input_tokens": self.tokens_in, "output_tokens": self.tokens_out,
+                "usd": round(self.usd, 4), "cap_usd": self.cap}
+
+
+LEDGER = Ledger()
 
 _client = None
 
@@ -49,11 +108,14 @@ def quote_in(quote: str, text: str, min_len: int = 20) -> bool:
 
 
 def _parse(model_cls, system: str, user: str, effort: str, max_tokens: int = 4000, model: str | None = None):
+    m, what = model or MODEL, model_cls.__name__
+    LEDGER.check(m, len(system) + len(user), max_tokens, what)   # CapReached: no call
     # Server-side fallback is for the main model; Haiku has none, so the cheap shorten call goes without it.
     r = client().beta.messages.parse(
-        model=model or MODEL, max_tokens=max_tokens, system=system,
+        model=m, max_tokens=max_tokens, system=system,
         messages=[{"role": "user", "content": user}],
         output_config={"effort": effort}, output_format=model_cls, **({} if model else FALLBACK))
+    LEDGER.add(m, r.usage, what)                                 # CapReached once the run's total passes the limit
     if r.stop_reason == "refusal" or r.parsed_output is None:
         raise RuntimeError(f"no usable answer (stop_reason={r.stop_reason})")
     return r.parsed_output
@@ -510,6 +572,8 @@ def item_note(title: str, agency: str, text: str, log=None) -> str | None:
         if only_too_long(problems):
             try:
                 short = shorten_note(n.note)
+            except CapReached:   # the spending limit stops the run (run.main)
+                raise
             except Exception as exc:   # the retry is a nicety: a failed call leaves the job without a line
                 tries.append({"shorten": f"not tried: {type(exc).__name__}"})
                 break
