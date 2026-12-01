@@ -440,22 +440,14 @@ def _name_ok(ph: str, corpus: str) -> bool:
     return bool(m) and len(m.group(2).split()) >= 2 and _name_ok(m.group(1), corpus) and _name_ok(m.group(2), corpus)
 
 
-def note_problems(note: str, quote: str, title: str, agency: str, text: str) -> list[str]:
-    """Problems with a one-line job note; empty means it may be used. Every name in it (a capitalized phrase after the
-    first word) must be in the posting as written: a note once called Air Forces Central (AFCENT) "the Air Force's
-    Central command" (2026-11-30)."""
-    t = note.strip()
+def names_missing(t: str, corpus: str, first_acronym: bool = False) -> list[str]:
+    """Each name in t (a capitalized phrase) that corpus doesn't have as written (_name_ok). The first word of t may
+    just be capitalized, so it is skipped, unless first_acronym and it is an acronym ("VA physician ...": the
+    subject line, 2026-12-01). Used for job notes and the subject line."""
     out = []
-    if not quote_in(quote, text):
-        out.append("its supporting quote is not in the posting")
-    if META.search(t):
-        out.append("refers to its own inputs")
-    if QUOTE_MARK.search(t):
-        out.append("quotation marks")
-    corpus = f"{title} | {agency} | {text}"
     for m in CAPS.finditer(t):
         words = m.group(0).strip(".'").split()
-        if m.start() == 0:
+        if m.start() == len(t) - len(t.lstrip()) and words and not (first_acronym and re.fullmatch(r"[A-Z&]{2,}", words[0])):
             words = words[1:]
         ph = re.sub(r"['’]s$", "", " ".join(words).strip(".'"))
         # a place joined on ("U.S. Coast Guard in Washington"): each side is its own name
@@ -468,7 +460,23 @@ def note_problems(note: str, quote: str, title: str, agency: str, text: str) -> 
             rest = " ".join(w for w in words if w not in caps)
             if caps and all(_has(w, corpus) for w in caps) and (not rest or _name_ok(rest, corpus)):
                 continue
-            out.append(f"name not in the posting as written: {part}")
+            out.append(part)
+    return out
+
+
+def note_problems(note: str, quote: str, title: str, agency: str, text: str) -> list[str]:
+    """Problems with a one-line job note; empty means it may be used. Every name in it (a capitalized phrase after the
+    first word) must be in the posting as written: a note once called Air Forces Central (AFCENT) "the Air Force's
+    Central command" (2026-11-30)."""
+    t = note.strip()
+    out = []
+    if not quote_in(quote, text):
+        out.append("its supporting quote is not in the posting")
+    if META.search(t):
+        out.append("refers to its own inputs")
+    if QUOTE_MARK.search(t):
+        out.append("quotation marks")
+    out += [f"name not in the posting as written: {x}" for x in names_missing(t, f"{title} | {agency} | {text}")]
     if len(t.split()) > NOTE_MAX:
         out.append(f"{TOO_LONG} {NOTE_MAX} words ({len(t.split())})")
     return out

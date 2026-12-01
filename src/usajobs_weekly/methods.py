@@ -16,7 +16,8 @@ CODE = REPO + "/blob/main/src/usajobs_weekly/"
 DATA = "- Data: [USAJobs postings, mirrored on Hugging Face](https://huggingface.co/datasets/abigailhaddad/usajobs-scraping)"
 LIVE = f"- Live check: every posting against its usajobs.gov page before sending ([verify.py]({CODE}verify.py))"
 PROMPTS = f"[prompts.yaml]({CODE}prompts.yaml)"
-CLAUDE_CHECKS = f"- Checks on Claude's text: names, numbers and quotes against the postings ([llm.py]({CODE}llm.py), [synth.py]({CODE}synth.py))"
+CLAUDE_CHECKS = (f"- Checks on Claude's text: names, numbers and quotes against the postings ([llm.py]({CODE}llm.py), "
+                 f"[synth.py]({CODE}synth.py), [subject.py]({CODE}subject.py))")
 
 
 def _page(first: str, *bullets: str) -> str:
@@ -28,13 +29,13 @@ METHODS = {
         "Senior federal tech job postings opened on USAJobs each week.",
         DATA,
         f"- Selection: grade, series and pay rules in [select.py]({CODE}select.py), other pay plans by [pay_equivalents.yaml]({CODE}pay_equivalents.yaml)",
-        f"- Claude: writes one plain line per job on what it does, and the opening ({PROMPTS})",
+        f"- Claude: writes one plain line per job on what it does, the opening and the subject line ({PROMPTS})",
         CLAUDE_CHECKS, LIVE),
     "short": _page(
         "Higher-grade federal job postings on USAJobs that were open for applications only briefly.",
         DATA,
         f"- Selection: window and grade rules in [select.py]({CODE}select.py), other pay plans by [pay_equivalents.yaml]({CODE}pay_equivalents.yaml)",
-        f"- Claude: writes the opening ({PROMPTS})",
+        f"- Claude: writes the opening and the subject line ({PROMPTS})",
         CLAUDE_CHECKS, LIVE),
     "usajobs-oddities": _page(
         "Oddities from the week's federal job postings on USAJobs, in three sections: rarely posted occupations, "
@@ -43,7 +44,7 @@ METHODS = {
         f"- Rare occupations: the rare-series rule in [select.py]({CODE}select.py)",
         f"- Plain-language titles: the week's distinct titles, in [titles.py]({CODE}titles.py)",
         f"- Copyediting errors: the code error screen that ranks postings, in [edits.py]({CODE}edits.py)",
-        f"- Claude: writes each section's opening and one line per weird job, picks the least plain titles and writes "
+        f"- Claude: writes each section's opening, the subject line and one line per weird job, picks the least plain titles and writes "
         f"a plain title from each job's duties, and copyedits the top-ranked postings ({PROMPTS})",
         CLAUDE_CHECKS, LIVE),
     "spc": _page(

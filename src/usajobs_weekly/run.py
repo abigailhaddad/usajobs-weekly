@@ -20,11 +20,11 @@ import pandas as pd
 
 from topic_mail import HELD_EXIT, posts
 
-from . import data, edits, render, synth, verify
+from . import data, edits, render, subject, synth, verify
 from . import select as sel
 
 T = render.TEXT                  # every word of the emails: the text: section of prompts.yaml
-TOPICS = T["topics"]             # key: {tag: Buttondown tag, subject: subject's start}
+TOPICS = T["topics"]             # key: {tag: Buttondown tag, name: readable name, the subject's start}
 H = T["headings"]
 
 
@@ -300,8 +300,7 @@ def assemble(key: str, parts: list[Part], claude: bool) -> str:
 
 
 def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> dict | None:
-    label = render.week_label(week)
-    tag, subj = TOPICS[key]["tag"], TOPICS[key]["subject"]
+    tag, name = TOPICS[key]["tag"], TOPICS[key]["name"]
     if key == "senior-tech":
         parts = [senior_tech_part(wk, use_llm)]
     elif key == "short":
@@ -311,9 +310,12 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
     elif key == "usajobs-oddities":
         parts = [weird_part(wk, history, use_llm), titles_part(wk, use_llm), edits_part(wk, use_llm)]
     n = 0 if any(p.preview for p in parts) else sum(p.n for p in parts)
-    subject = T["subject"].format(subject=subj, week=label)
-    return {"topic": tag, "subject": subject, "body": assemble(key, parts, claude=use_llm and key != "spc"), "count": n,
-            "edition": week.isoformat()}
+    claude = use_llm and key != "spc"
+    body = assemble(key, parts, claude=claude)
+    top, sentence = _pick_top(parts)     # the item the email opens with (assemble shows it under the top heading)
+    text = wk.loc[wk["usajobsControlNumber"].astype(str) == top.cn, "text"] if top is not None else []
+    subj = subject.make(name, top, sentence, " ".join(str(x) for x in text), write=claude, log=log)
+    return {"topic": tag, "subject": subj, "body": body, "count": n, "edition": week.isoformat()}
 
 
 def listed_postings(keys: list[str], wk: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:

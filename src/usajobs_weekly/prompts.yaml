@@ -6,6 +6,7 @@
 # spc_unused: kept for llm.classify_spc, which run.py no longer calls (Schedule Policy/Career is decided by rule).
 model: claude-opus-5-5
 shorten_model: claude-haiku-5-5   # the one cheap retry for a note that is only too long (llm.item_note)
+subject_model: claude-haiku-5-5   # the email subject, written for the top item after its checks (subject.py)
 labels:
   senior_tech:
   - cybersecurity
@@ -126,6 +127,34 @@ prompts:
     This one-sentence note about a federal job is a few words too long. Rewrite it in at most {max} words: cut at
     least a third of its words. Use only words and facts already in the note; add nothing and change no name. Keep
     it one plain sentence, ending with a period, with no quotation marks.
+  # subject (2026-12-01): the email subject, written for the top item AFTER its checks, from that item's listed
+  # line and checked sentence only (subject.card). No date: the owner asked for none ("we dont want week of
+  # November 23-29, 2026 in the title"). The code puts "{prefix}" in front, takes the first option that fits and
+  # passes subject.problems, and otherwise uses the item's title and agency (subject.fallback). Haiku cannot count
+  # characters, so it is asked for three options, longest to shortest, and told the room in words too. {prefix},
+  # {max}, {words} and {short} are filled in by the code.
+  subject: |-
+    You write the email subject line for one weekly email about U.S. federal job postings on USAJobs. The code puts
+    "{prefix}" in front of what you write, so write ONLY the rest.
+
+    Rules:
+    - At most {max} characters, counting spaces: about {words} words. Shorter is better. Anything longer is thrown
+      away.
+    - No date, no month, no week. No emoji. No hype words ("striking", "notable", "unusual", "rare"). No question
+      marks or exclamation marks. No quotation marks.
+    - Use only facts in the TOP ITEM below. Add nothing from outside knowledge.
+    - Any number must be copied from the TOP ITEM (a grade, a number of days, a number of errors). Do not write a
+      number it does not state.
+    - Use names and abbreviations only as the TOP ITEM writes them.
+    - Plain words, sentence case, no ending period.
+
+    Format: say what the job is, then the one fact that makes it the top item (for a job that closed fast, how fast;
+    for a badly edited posting, its errors). Leave out the grade, pay and location unless that is the fact. Example
+    shape: 'VA physician posting closed after 1 day'.
+
+    Give THREE options, from longest to shortest, each a complete subject. The first may be up to {max}
+    characters; make the last clearly short (about {short} characters). The code uses the first option that fits
+    and passes its checks.
   plain_title: |-
     Write a plain-language title (at most 8 words) for one federal job, for someone outside
     government, from what its Duties section says the person does. Not a joke, not an explanation, just a title.
@@ -169,23 +198,27 @@ prompts:
     about the announcement, passages or text themselves.
 # text: every word of the emails that code (not Claude) writes. {placeholders} are filled by run.py and render.py.
 #   The footer's words are topic-mail's (its text.yaml); render.py adds the line.
-#   topics: one entry per topic key, in the order they are built: the Buttondown tag (exactly) and the subject's start.
+#   topics: one entry per topic key, in the order they are built: the Buttondown tag (exactly) and the topic's readable
+#   name, which starts the subject.
 text:
   example_prefix: "[Example] "            # example drafts and test copies
   topics:
     senior-tech:
       tag: Senior tech jobs
-      subject: Senior federal tech jobs
+      name: Senior tech jobs
     spc:
       tag: Schedule Policy/Career jobs
-      subject: Schedule Policy/Career postings
+      name: Schedule Policy/Career jobs
     short:
       tag: Blink-and-you-missed-it jobs
-      subject: Blink-and-you-missed-it federal jobs
+      name: Blink-and-you-missed-it jobs
     usajobs-oddities:
       tag: USAJobs oddities
-      subject: USAJobs oddities
-  subject: "{subject}: week of {week}"
+      name: USAJobs oddities
+  # the subject (2026-12-01, no date): the topic's name and a short subject for the top item (Claude-written and
+  # checked, or the item's title and agency: subject.py); an email with no top item gets the name alone
+  subject: "{name}: {top}"
+  subject_fallback: "{title}, {agency}"
   headings:
     top: Top item                          # over the opening item, which is not repeated below
     short: Opened this week, open 1 day or less

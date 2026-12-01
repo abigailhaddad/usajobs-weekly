@@ -90,7 +90,7 @@ def test_claude_s_top_pick_opens_the_email_and_is_not_repeated(monkeypatch):
 
 def test_oddities_is_one_email_with_three_sections(monkeypatch):
     e = build("usajobs-oddities", monkeypatch)
-    assert e["topic"] == "USAJobs oddities" and e["subject"].startswith("USAJobs oddities: week of")
+    assert e["topic"] == "USAJobs oddities" and e["subject"].startswith("USAJobs oddities: ")
     check_rules(e)
     body = e["body"]
     # no LLM: no titles picked, and this week's texts have no screen hits, so only the weird section shows
