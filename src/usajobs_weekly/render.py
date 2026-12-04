@@ -195,8 +195,9 @@ def body(lead: str | None, top: list[str] | None, blocks: list[tuple[int, str | 
     """The email body: the lead (if any), the top-item heading (text headings.top) over the opening item, then blocks of (heading level,
     heading or None, lines), ending in one line: topic-mail's footer, with "Written with Claude." when the email has
     any Claude-written or Claude-picked text (claude=True). What code checks is on the methods page."""
-    out = ([esc(scope), ""] if scope else []) + ([esc(intro), ""] if intro else []) + ([lead, ""] if lead else [])
-    # scope: what the email includes; intro: what the topic is about (text intro.<slug>, written by hand)
+    out = ([esc(scope), ""] if scope else []) + ([intro, ""] if intro else []) + ([lead, ""] if lead else [])
+    # scope: what the email includes; intro: what the topic is about (text intro.<slug>, written by hand,
+    # so it is not escaped: it may carry a Markdown link to its source)
     if top:
         out += [f"## {TEXT['headings']['top']}", ""] + top + [""]
     for level, head, lines in blocks:     # lines None: the heading alone; empty: the block is left out
