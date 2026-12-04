@@ -114,6 +114,7 @@ def test_no_model_call_without_claude_text():
 def test_spc_never_asks_the_model(monkeypatch):
     called = []
     monkeypatch.setattr(subject, "CALL", lambda *a, **k: called.append(1))
+    monkeypatch.setattr(llm, "item_note", lambda *a, **k: None)     # spc's job lines are llm.item_note, not the subject
     e = build("spc", monkeypatch, use_llm=True)
     assert called == [] and e["subject"] == run.TOPICS["spc"]["name"]      # no top item (2026-12-01): name alone
 

@@ -114,7 +114,7 @@ prompts:
     senior-tech: |-
       These are senior (GS-15 or equivalent and up at both ends of the advertised range, or senior pay plans) federal tech jobs. Lead: what kinds of work they are (cybersecurity, data, cloud, AI, IT leadership and so on) without counting them. Top item: one specific role: its title, agency and place, and what the person will actually do, in plain words.
     short: |-
-      These are GS-14-and-up federal jobs that were open for applications 1 day or less. Lead: what kinds of jobs closed this fast and at which agencies. Top item: one specific example (title, agency, place, what the person will do in plain words). Say how long a posting was open the way its digest line does (closed the day it opened, closed after 1 day, open 1 day); a posting that closed before its listed date never had a 1-day window.
+      These are GS-14-and-up federal jobs that were open for applications 1 day or less. Lead: what kinds of jobs closed this fast and at which agencies. Top item: one specific example (title, agency, place, what the person will do in plain words). Do not say how long the posting was open in the top item: the list line shown above it already says that (the code rejects a top item that does).
     weird: |-
       These are federal jobs in rarely posted occupations. Lead: what makes this week's set odd, in words. Top item: the oddest job, with its title, agency, place and what the person actually does, in plain words. No numbers.
     edits: |-
@@ -255,6 +255,11 @@ text:
     short: "Jobs open {days} or less, in any occupation, whose lowest advertised grade is GS-{grade} or the equivalent."
     spc: "Jobs whose posting says the position is in Schedule Policy/Career, then ones that say it may be."
     usajobs-oddities: "Jobs in an occupation posted fewer than {rare} times in the past year, hard-to-understand job titles, and the postings with the most errors."
+  # intro (2026-12-04): two sentences under the scope line saying what the topic is about, for a reader who has never
+  # heard of it. Written here by hand, not by a model; the topics not listed have none.
+  intro:
+    spc: "Schedule Policy/Career is a category of federal jobs created in 2025-2026 for positions that help set or argue for policy. People in it can be dismissed without the usual civil-service appeal rights, so a posting that says a job is in it shows which jobs agencies are moving into the category."
+    short: "Most federal postings stay open for days or weeks. One that closes within a day or two gives almost no time to apply, so many people who would have applied never see it."
   # one listed posting: the title stays plain text and the control number is the link (never a whole title in blue)
   line: "{title}, {agency}, {grade}{extra}{copies} · [{cn}]({url})"
   copies: " ({copies} postings)"
