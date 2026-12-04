@@ -10,14 +10,18 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import shutil
+import tempfile
 import urllib.request
+from pathlib import Path
 
 import duckdb
 import pandas as pd
 
 from .render import TEXT
 
-URL = "https://huggingface.co/datasets/abigailhaddad/usajobs-scraping/resolve/main/data/{}.parquet"
+REPO = "abigailhaddad/usajobs-scraping"
+URL = f"https://huggingface.co/datasets/{REPO}/resolve/main/data/{{}}.parquet"   # where a month file lives (for links)
 TREE = "https://huggingface.co/api/datasets/abigailhaddad/usajobs-scraping/tree/main/data"
 MONTH_FILE = re.compile(r"^data/(\d{4}_\d{2})\.parquet$")
 
@@ -48,12 +52,61 @@ def month_files() -> list[str]:
     return sorted(set(out))
 
 
-def _read(urls: list[str], columns: list[str], where: str) -> pd.DataFrame:
+def _pull(months: list[str], jobs: dict) -> dict:
+    """{name: DataFrame} for jobs {name: (columns, where)}, each over every month file in `months`.
+
+    Each month file comes down whole in one request, one at a time (about 150 MB each, 11 GB for the mirror, so
+    the files are not all held at once): the columns and rows each job wants are copied to a small local file and
+    the big file is deleted. Every job reads the same download. DuckDB over the /resolve/ URL sent a request per
+    row group and column for each file, twice (week, then history), and every request counts against the
+    account's Hugging Face limit of 5,000 resolver requests per 5 minutes, shared by every job on the account.
+
+    Each job's `where` may use only columns the job selects. A column a month file lacks reads as NULL there (as
+    read_parquet(..., union_by_name=true) gave) and a file's extract leaves it out; the final read fills it in.
+    """
+    from huggingface_hub import hf_hub_download
+
     con = duckdb.connect()
-    con.execute("INSTALL httpfs; LOAD httpfs;")
-    cols = ", ".join(columns)
-    files = ", ".join(f"'{u}'" for u in urls)
-    return con.execute(f"SELECT {cols} FROM read_parquet([{files}], union_by_name=true) WHERE {where}").df()
+    with tempfile.TemporaryDirectory(prefix="usajobs_weekly_") as tmp:
+        tmp = Path(tmp)
+        parts = {name: [] for name in jobs}
+        for m in months:
+            big = Path(hf_hub_download(REPO, f"data/{m}.parquet", repo_type="dataset", local_dir=tmp / "download"))
+            have = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{big}')").fetchall()}
+            for name, (columns, where) in jobs.items():
+                keep = [c for c in columns if c in have]
+                absent = ", ".join(f"CAST(NULL AS VARCHAR) AS {c}" for c in columns if c not in have)
+                out = tmp / f"{name}_{m}.parquet"
+                con.execute(f"COPY (SELECT {', '.join(keep)} FROM (SELECT *{', ' + absent if absent else ''} "
+                            f"FROM read_parquet('{big}')) WHERE {where}) TO '{out}' (FORMAT parquet)")
+                parts[name].append(out)
+            shutil.rmtree(tmp / "download")
+        result = {}
+        for name, (columns, _) in jobs.items():
+            files = ", ".join(f"'{p}'" for p in parts[name])
+            result[name] = con.execute(
+                f"SELECT {', '.join(columns)} FROM read_parquet([{files}], union_by_name=true)").df()
+        return result
+
+
+HISTORY_COLUMNS = ["usajobsControlNumber", "positionOpenDate", "jobCategories"]
+HISTORY_DAYS = 365
+_PASSES: dict = {}
+
+
+def _passes(week_start: dt.date, days: int) -> dict:
+    """The week and its history from one pass over the month files (see _pull), kept for the second call."""
+    key = (week_start, days)
+    if key not in _PASSES:
+        end, start = week_start + dt.timedelta(days=7), week_start - dt.timedelta(days=days)
+        _PASSES.clear()
+        _PASSES[key] = _pull(month_files(), {
+            "week": (WEEK_COLUMNS,
+                     f"left(positionOpenDate, 10) >= '{week_start}' AND left(positionOpenDate, 10) < '{end}'"),
+            "history": (HISTORY_COLUMNS,
+                        f"left(positionOpenDate, 10) >= '{start}' AND left(positionOpenDate, 10) < '{week_start}'"),
+        })
+    return _PASSES[key]
 
 
 # USAJobs catch-all names in hiringAgencyName that say nothing about who is hiring (checked 2026-11-30 over Sep 1 -
@@ -92,10 +145,7 @@ def agency_names(df: pd.DataFrame) -> pd.Series:
 
 def load_week(week_start: dt.date) -> pd.DataFrame:
     """Postings whose positionOpenDate falls in the 7 days from week_start (a Monday)."""
-    end = week_start + dt.timedelta(days=7)
-    urls = [URL.format(m) for m in month_files()]
-    df = _read(urls, WEEK_COLUMNS,
-               f"left(positionOpenDate, 10) >= '{week_start}' AND left(positionOpenDate, 10) < '{end}'")
+    df = _passes(week_start, HISTORY_DAYS)["week"]
     df = df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
     # 270 of 43,644 postings (Sep 28 – Nov 22, 2026) have no hiringAgencyName but do have a department
     # (e.g. "Department of the Air Force"); without this they print as "nan". A catch-all name is treated the same.
@@ -103,12 +153,9 @@ def load_week(week_start: dt.date) -> pd.DataFrame:
     return df
 
 
-def load_history(week_start: dt.date, days: int = 365) -> pd.DataFrame:
+def load_history(week_start: dt.date, days: int = HISTORY_DAYS) -> pd.DataFrame:
     """Light columns for postings opened in the `days` before week_start (for "rare series")."""
-    start = week_start - dt.timedelta(days=days)
-    urls = [URL.format(m) for m in month_files()]
-    df = _read(urls, ["usajobsControlNumber", "positionOpenDate", "jobCategories"],
-               f"left(positionOpenDate, 10) >= '{start}' AND left(positionOpenDate, 10) < '{week_start}'")
+    df = _passes(week_start, days)["history"]
     return df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
 
 

@@ -295,7 +295,8 @@ def test_no_agency_name_and_ungraded_senior_plan_render_cleanly(monkeypatch):
     raw = pd.DataFrame([{"usajobsControlNumber": "892981600", "positionTitle": "Chief Data Officer",
                          "hiringAgencyName": None, "hiringDepartmentName": "Department of the Air Force",
                          "payScale": "ST", "minimumGrade": "00", "maximumGrade": "00"}])
-    monkeypatch.setattr(data, "_read", lambda *a, **k: raw.copy())
+    monkeypatch.setattr(data, "_PASSES", {})
+    monkeypatch.setattr(data, "_pull", lambda months, jobs: {n: raw.copy() for n in jobs})
     monkeypatch.setattr(data, "month_files", lambda: ["2026_11"])
     wk = data.load_week(__import__("datetime").date(2026, 11, 16))
     line = render.line(wk.iloc[0])

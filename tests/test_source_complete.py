@@ -40,16 +40,18 @@ def test_empty_listing_raises(monkeypatch):
         data.month_files()
 
 
-def test_week_and_history_read_every_month_file(monkeypatch):
+def test_week_and_history_read_every_month_file_in_one_pass(monkeypatch):
     months = ["2023_06", "2026_08", "2026_11", "2026_12"]
     seen = []
     monkeypatch.setattr(data, "month_files", lambda: months)
+    monkeypatch.setattr(data, "_PASSES", {})
 
-    def read(urls, columns, where):
-        seen.append(urls)
-        return pd.DataFrame([{c: None for c in columns} | {"usajobsControlNumber": "850368000",
-                                                          "positionOpenDate": "2026-11-23"}])
-    monkeypatch.setattr(data, "_read", read)
+    def pull(ms, jobs):
+        seen.append((ms, sorted(jobs)))
+        row = {"usajobsControlNumber": "850368000", "positionOpenDate": "2026-11-23"}
+        return {name: pd.DataFrame([{c: None for c in cols} | row]) for name, (cols, _) in jobs.items()}
+    monkeypatch.setattr(data, "_pull", pull)
     data.load_week(dt.date(2026, 11, 23))
     data.load_history(dt.date(2026, 11, 23))
-    assert seen == [[data.URL.format(m) for m in months]] * 2
+    # every month file, and the week and its history share one pass (one download of each file, not two)
+    assert seen == [(months, ["history", "week"])]
