@@ -85,4 +85,12 @@ def test_intro_is_the_second_paragraph_for_spc_and_short_only(monkeypatch):
         assert paras[0] == run.scope_line(key, WEEK) and paras[1] == run.T["intro"][key]
     for key in ("senior-tech", "usajobs-oddities"):
         assert run.T["intro"].get(key) is None
-    assert "Schedule Policy/Career" in run.T["intro"]["spc"] and "day or two" in run.T["intro"]["short"]
+    assert "Schedule Policy/Career" in run.T["intro"]["spc"] and "a day or less" in run.T["intro"]["short"]
+
+
+def test_stock_ai_words_are_rejected_but_job_words_are_not():
+    for w in ("delves into", "a pivotal role", "leveraging data", "underscores", "robust", "showcasing"):
+        assert llm.HYPE.search(f"Leads a team {w} the office."), w
+    # words that are ordinary in job titles stay allowed
+    for w in ("Landscape Architect", "Comprehensive Care", "Foster Care", "Journeyman Electrician"):
+        assert not llm.HYPE.search(w), w

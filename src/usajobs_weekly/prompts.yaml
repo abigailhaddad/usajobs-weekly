@@ -258,8 +258,8 @@ text:
   # intro (2026-12-04): two sentences under the scope line saying what the topic is about, for a reader who has never
   # heard of it. Written here by hand, not by a model; the topics not listed have none.
   intro:
-    spc: "Schedule Policy/Career is a category of career federal jobs that make, decide or advocate policy, set up by an [OPM rule published in February 2026](https://www.federalregister.gov/documents/2026/02/06/2026-02375/improving-performance-accountability-and-responsiveness-in-the-civil-service). People in it lose the usual right to appeal a firing, so a posting that places a job there shows which jobs agencies are putting in the category."
-    short: "Most federal postings stay open for days or weeks. One that closes within a day or two gives almost no time to apply, so many people who would have applied never see it."
+    spc: "Schedule Policy/Career is the category of career federal jobs that make, decide or advocate policy, created by an [OPM rule in February 2026](https://www.federalregister.gov/documents/2026/02/06/2026-02375/improving-performance-accountability-and-responsiveness-in-the-civil-service). People in it can be fired without the usual right to appeal."
+    short: "Most federal postings stay open for days or weeks. These gave applicants a day or less."
   # one listed posting: the title stays plain text and the control number is the link (never a whole title in blue)
   line: "{title}, {agency}, {grade}{extra}{copies} · [{cn}]({url})"
   copies: " ({copies} postings)"

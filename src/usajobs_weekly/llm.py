@@ -227,7 +227,10 @@ GENDERED = re.compile(r"\b(?:he|she|him|her|his|hers|himself|herself)\b", re.I)
 
 HYPE = re.compile(r"\b(?:striking(?:ly)?|notabl[ey]|remarkabl[ey]|interesting(?:ly)?|fascinating|surprising(?:ly)?|"
                   r"impressive|intriguing|stunning|incredibl[ey]|amazing|dramatic(?:ally)?|exciting|standout|"
-                  r"eye-catching|crucial|vital|unprecedented|you|your|should|worth|consider|don't miss|squared with)\b",
+                  r"eye-catching|crucial|vital|unprecedented|delv(?:e|es|ing)|tapestry|pivotal|robust|seamless(?:ly)?|"
+                  r"leverag(?:e|es|ed|ing)|underscor(?:e|es|ed|ing)|testament|transformative|game-changer|"
+                  r"cutting-edge|holistic|synergy|empower(?:s|ed|ing)?|unlock(?:s|ed|ing)?|showcas(?:e|es|ed|ing)|"
+                  r"highlighting|paving the way|you|your|should|worth|consider|don't miss|squared with)\b",
                   re.I)
 # A span "from X to Y" across names (agencies, places): filler that says nothing about the jobs (the user, 2026-11-30:
 # "from the Veterans Health Administration to the National Nuclear Security Administration").
