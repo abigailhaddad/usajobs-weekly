@@ -2,11 +2,9 @@
 
 2026-12-01: re-run then, the week of Nov 23, 2026 read 3,496 postings where the mirror holds 3,514; the 18 missed
 sit in older month files because their open date moved later (850368000: usajobs.gov shows "Open 11/23/2026")."""
-import datetime as dt
 import io
 import json
 
-import pandas as pd
 import pytest
 
 from usajobs_weekly import data
@@ -24,32 +22,25 @@ class Resp(io.BytesIO):
         return False
 
 
-def test_month_files_follows_every_page(monkeypatch):
-    pages = {
-        data.TREE + "?limit=1000": Resp([{"path": "data/2026_10.parquet"}, {"path": "data/README.md"}],
-                                         '<https://hf.example/next?cursor=x>; rel="next"'),
-        "https://hf.example/next?cursor=x": Resp([{"path": "data/2013_09.parquet"}, {"path": "data/2026_11.parquet"}]),
+def pages():
+    return {
+        data.TREE + "?limit=1000": Resp([{"path": "data/2026_10.parquet", "lfs": {"oid": "a" * 64}},
+                                         {"path": "data/README.md"}],
+                                        '<https://hf.example/next?cursor=x>; rel="next"'),
+        "https://hf.example/next?cursor=x": Resp([{"path": "data/2013_09.parquet", "lfs": {"oid": "b" * 64}},
+                                                  {"path": "data/2026_11.parquet"}]),
     }
-    monkeypatch.setattr(data.urllib.request, "urlopen", lambda req, timeout=0: pages[req.full_url])
+
+
+def test_month_files_follows_every_page(monkeypatch):
+    p = pages()
+    monkeypatch.setattr(data.urllib.request, "urlopen", lambda req, timeout=0: p[req.full_url])
     assert data.month_files() == ["2013_09", "2026_10", "2026_11"]
+    p = pages()
+    assert data.month_hashes() == {"2013_09": "b" * 64, "2026_10": "a" * 64, "2026_11": None}   # none listed: not trusted
 
 
 def test_empty_listing_raises(monkeypatch):
     monkeypatch.setattr(data.urllib.request, "urlopen", lambda req, timeout=0: Resp([]))
     with pytest.raises(RuntimeError):
         data.month_files()
-
-
-def test_week_and_history_read_every_month_file(monkeypatch):
-    months = ["2023_06", "2026_08", "2026_11", "2026_12"]
-    seen = []
-    monkeypatch.setattr(data, "month_files", lambda: months)
-
-    def read(urls, columns, where):
-        seen.append(urls)
-        return pd.DataFrame([{c: None for c in columns} | {"usajobsControlNumber": "850368000",
-                                                          "positionOpenDate": "2026-11-23"}])
-    monkeypatch.setattr(data, "_read", read)
-    data.load_week(dt.date(2026, 11, 23))
-    data.load_history(dt.date(2026, 11, 23))
-    assert seen == [[data.URL.format(m) for m in months]] * 2

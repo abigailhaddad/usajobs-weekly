@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
     "anthropic>=0.75",
     "duckdb>=1.1",
+    "huggingface_hub>=0.30",   # downloads the weekly extract whole (data._extract)
     "pandas>=2.2",
     "pyarrow>=17",
     "pydantic>=2.7",

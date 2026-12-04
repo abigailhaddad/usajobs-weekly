@@ -1,59 +1,158 @@
 """Read USAJobs postings from the Hugging Face mirror (abigailhaddad/usajobs-scraping).
 
-One parquet per month, data/YYYY_MM.parquet: Historical API fields plus the announcement page text.
-A posting sits in one file only, and not always its open month's: when its open date moved later it stays in an
-earlier month's file, as far back as 41 months (and a few sit one month later). So every month file is read and the
-rows are filtered by positionOpenDate (month_files lists them).
+The mirror holds one parquet per month, data/YYYY_MM.parquet: Historical API fields plus the announcement page
+text. A posting sits in one file only, and not always its open month's: when its open date moved later it stays in
+an earlier month's file, as far back as 41 months (and a few sit one month later). So the week has to come from
+every month file, filtered by positionOpenDate.
+
+This reads a small extract of them instead of the 155 files (11.5 GB), which the publisher
+(abigailhaddad/usajobs_historical, scripts/weekly_extract.py) writes in the same commit as the month files:
+
+  weekly/recent.parquet   WEEK_COLUMNS of every posting opened in the last 28 days, with the announcement text
+  weekly/history.parquet  HISTORY_COLUMNS of every posting opened in the last 400 days
+  weekly/extract.json     what they were built from, checked below
+
+Both are downloaded whole, one request each. Rows are the month files' own rows, in month-file order. Nothing is
+read if the extract is missing, was built from a month file that has since changed or was added, does not reach
+back to the dates asked for, or does not hold the rows its sidecar says: the run fails and says why.
 """
 from __future__ import annotations
 
+import atexit
 import datetime as dt
 import json
 import re
+import shutil
+import tempfile
 import urllib.request
+from pathlib import Path
 
 import duckdb
 import pandas as pd
 
 from .render import TEXT
 
-URL = "https://huggingface.co/datasets/abigailhaddad/usajobs-scraping/resolve/main/data/{}.parquet"
-TREE = "https://huggingface.co/api/datasets/abigailhaddad/usajobs-scraping/tree/main/data"
+REPO = "abigailhaddad/usajobs-scraping"
+TREE = f"https://huggingface.co/api/datasets/{REPO}/tree/main/data"
 MONTH_FILE = re.compile(r"^data/(\d{4}_\d{2})\.parquet$")
 
+# Must equal the publisher's WEEK_COLUMNS / HISTORY_COLUMNS (scripts/weekly_extract.py); tests/test_weekly_extract.py
+# checks them against the sidecar the publisher wrote.
 WEEK_COLUMNS = [
     "usajobsControlNumber", "positionTitle", "hiringAgencyName", "hiringDepartmentName", "hiringSubelementName", "payScale",
     "minimumGrade", "maximumGrade", "minimumSalary", "maximumSalary", "salaryType", "hiringPaths",
     "jobCategories", "positionOpeningStatus", "positionOpenDate", "positionCloseDate", "positionExpireDate",
     "announcementClosingTypeDescription", "positionLocations", "text",
 ]
+HISTORY_COLUMNS = ["usajobsControlNumber", "positionOpenDate", "jobCategories"]
+HISTORY_DAYS = 365
+EXTRACT_VERSION = 1
+EXTRACT_PARTS = {"recent": "weekly/recent.parquet", "history": "weekly/history.parquet"}
+EXTRACT_SIDECAR = "weekly/extract.json"
 
 
-def month_files() -> list[str]:
-    """YYYY_MM of every month file in the mirror, oldest first, from the Hub's file listing (every page of it).
+class ExtractError(RuntimeError):
+    """The weekly extract cannot be used; the message says what to fix. The run stops rather than read less."""
+
+
+def _listing(url: str) -> list[dict]:
+    """Every entry of a Hub file listing, following its pages."""
+    out = []
+    while url:
+        req = urllib.request.Request(url, headers={"User-Agent": "usajobs-weekly"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            out += json.load(r)
+            nxt = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link") or "")
+        url = nxt.group(1) if nxt else None
+    return out
+
+
+def month_hashes() -> dict[str, str | None]:
+    """{YYYY_MM: SHA-256 the Hub lists} of every month file in the mirror, oldest first, from its file listing
+    (every page of it). A failed or empty listing raises: the week is not read from a guessed list.
 
     Reading only a week's month and the two before it (until 2026-12-01) missed postings whose open date had moved
     later: re-run on 2026-12-01, the week of Nov 23, 2026 read 3,496 postings where the mirror holds 3,514 (850368000,
     a TSA posting usajobs.gov shows as "Open 11/23/2026", sits in an older month's file). Weeks from Oct 5, 2026 on
-    missed 10 to 25 each. A failed or empty listing raises: the week is not read from a guessed list."""
-    out, url = [], TREE + "?limit=1000"
-    while url:
-        req = urllib.request.Request(url, headers={"User-Agent": "usajobs-weekly"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            out += [m.group(1) for x in json.load(r) if (m := MONTH_FILE.match(x.get("path") or ""))]
-            nxt = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link") or "")
-        url = nxt.group(1) if nxt else None
+    missed 10 to 25 each."""
+    out = {}
+    for x in _listing(TREE + "?limit=1000"):
+        if m := MONTH_FILE.match(x.get("path") or ""):
+            out[m.group(1)] = (x.get("lfs") or {}).get("oid")
     if not out:
         raise RuntimeError(f"no month files listed at {TREE}")
-    return sorted(set(out))
+    return dict(sorted(out.items()))
 
 
-def _read(urls: list[str], columns: list[str], where: str) -> pd.DataFrame:
-    con = duckdb.connect()
-    con.execute("INSTALL httpfs; LOAD httpfs;")
-    cols = ", ".join(columns)
-    files = ", ".join(f"'{u}'" for u in urls)
-    return con.execute(f"SELECT {cols} FROM read_parquet([{files}], union_by_name=true) WHERE {where}").df()
+def month_files() -> list[str]:
+    """YYYY_MM of every month file in the mirror, oldest first."""
+    return list(month_hashes())
+
+
+_EXTRACT: dict = {}
+
+
+def _extract() -> dict:
+    """Download the extract once per run and check everything about it that does not depend on the week asked
+    for: {"paths": {part: local file}, "info": sidecar}. Raises ExtractError."""
+    if _EXTRACT:
+        return _EXTRACT
+    from huggingface_hub import hf_hub_download
+    from huggingface_hub.errors import EntryNotFoundError
+
+    tmp = Path(tempfile.mkdtemp(prefix="usajobs_weekly_extract_"))
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+    try:
+        side = hf_hub_download(REPO, EXTRACT_SIDECAR, repo_type="dataset", local_dir=tmp)
+    except EntryNotFoundError:
+        raise ExtractError(f"{REPO} has no {EXTRACT_SIDECAR}: the publisher has not built the weekly extract "
+                           f"(run usajobs_historical's daily-data-update with rebuild_extract)") from None
+    info = json.loads(Path(side).read_text())
+    if info.get("version") != EXTRACT_VERSION:
+        raise ExtractError(f"the weekly extract is version {info.get('version')}, this code reads {EXTRACT_VERSION}")
+    # Every month file in the mirror must be the one the extract was built from. A month file the extract does not
+    # list was added since; one with another hash was rewritten since (a daily publish rewrites both together, so
+    # this only fails when something else changed a month file, or the publisher's extract step was refused).
+    built = info.get("month_sha256") or {}
+    listed = month_hashes()
+    added = sorted(set(listed) - set(built))
+    changed = sorted(m for m, sha in listed.items() if m in built and (sha is None or sha != built[m]))
+    if added or changed:
+        raise ExtractError(
+            f"the weekly extract (built {info.get('built_at')}) is older than the month files: "
+            + (f"not in it: {', '.join(added)}. " if added else "")
+            + (f"rewritten since: {', '.join(changed)}. " if changed else "")
+            + "Run the publisher (usajobs_historical daily-data-update) to refresh it.")
+    paths = {}
+    for part, rel in EXTRACT_PARTS.items():
+        meta = (info.get("parts") or {}).get(part)
+        if not meta or meta.get("file") != rel:
+            raise ExtractError(f"the weekly extract's sidecar does not describe {part}")
+        want = {"recent": WEEK_COLUMNS, "history": HISTORY_COLUMNS}[part] + ["sourceMonth"]
+        if meta.get("columns") != want:
+            raise ExtractError(f"the weekly extract's {part} columns are {meta.get('columns')}, expected {want}")
+        path = paths[part] = Path(hf_hub_download(REPO, rel, repo_type="dataset", local_dir=tmp))
+        n = duckdb.connect().execute(f"SELECT count(*) FROM read_parquet('{path}')").fetchone()[0]
+        if n != meta["rows"]:
+            raise ExtractError(f"the weekly extract's {part} file has {n:,} rows, its sidecar says {meta['rows']:,}")
+    _EXTRACT.update(paths=paths, info=info)
+    return _EXTRACT
+
+
+def _read(part: str, columns: list[str], where: str, reaches: dt.date) -> pd.DataFrame:
+    """`columns` of the extract's `part` rows matching `where`, in month-file order. `reaches` is the earliest open
+    date the query needs: an extract that starts after it would return fewer rows than the month files hold, so
+    that raises instead."""
+    ex = _extract()
+    meta = ex["info"]["parts"][part]
+    if reaches.isoformat() < meta["open_date_from"]:
+        raise ExtractError(
+            f"the weekly extract's {part} file only holds postings opened from {meta['open_date_from']} on "
+            f"(the last {meta['days']} days before {ex['info'].get('as_of')}); this run needs them from {reaches}. "
+            f"A week that old cannot be built from it.")
+    path = ex["paths"][part]
+    return duckdb.connect().execute(
+        f"SELECT {', '.join(columns)} FROM read_parquet('{path}') WHERE {where}").df()
 
 
 # USAJobs catch-all names in hiringAgencyName that say nothing about who is hiring (checked 2026-11-30 over Sep 1 -
@@ -93,9 +192,8 @@ def agency_names(df: pd.DataFrame) -> pd.Series:
 def load_week(week_start: dt.date) -> pd.DataFrame:
     """Postings whose positionOpenDate falls in the 7 days from week_start (a Monday)."""
     end = week_start + dt.timedelta(days=7)
-    urls = [URL.format(m) for m in month_files()]
-    df = _read(urls, WEEK_COLUMNS,
-               f"left(positionOpenDate, 10) >= '{week_start}' AND left(positionOpenDate, 10) < '{end}'")
+    df = _read("recent", WEEK_COLUMNS,
+               f"left(positionOpenDate, 10) >= '{week_start}' AND left(positionOpenDate, 10) < '{end}'", week_start)
     df = df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
     # 270 of 43,644 postings (Sep 28 – Nov 22, 2026) have no hiringAgencyName but do have a department
     # (e.g. "Department of the Air Force"); without this they print as "nan". A catch-all name is treated the same.
@@ -103,12 +201,11 @@ def load_week(week_start: dt.date) -> pd.DataFrame:
     return df
 
 
-def load_history(week_start: dt.date, days: int = 365) -> pd.DataFrame:
+def load_history(week_start: dt.date, days: int = HISTORY_DAYS) -> pd.DataFrame:
     """Light columns for postings opened in the `days` before week_start (for "rare series")."""
     start = week_start - dt.timedelta(days=days)
-    urls = [URL.format(m) for m in month_files()]
-    df = _read(urls, ["usajobsControlNumber", "positionOpenDate", "jobCategories"],
-               f"left(positionOpenDate, 10) >= '{start}' AND left(positionOpenDate, 10) < '{week_start}'")
+    df = _read("history", HISTORY_COLUMNS,
+               f"left(positionOpenDate, 10) >= '{start}' AND left(positionOpenDate, 10) < '{week_start}'", start)
     return df.drop_duplicates("usajobsControlNumber").reset_index(drop=True)
 
 
