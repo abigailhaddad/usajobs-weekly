@@ -56,7 +56,7 @@ jobs:
         # run (or a scheduled: true dispatch) builds all topics for the last full week; a dispatch passes its topics. A held send exits 3 and fails
         # the step. Exit 4: the Claude spending limit was reached (run.CAP_EXIT): every topic is built before any is
         # sent, so nothing was drafted or sent; the step fails and the notify job opens an issue.
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@403906cd2f21644cdf8ec2ed8371ce395027fd9c
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@368f74fb37ae2ca07fbb350b0a20e444f02659fb
         env:
           TOPICS: ${{ inputs.topics }}
           SCHEDULED: ${{ inputs.scheduled }}
@@ -101,7 +101,7 @@ jobs:
   notify:
     needs: week
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@403906cd2f21644cdf8ec2ed8371ce395027fd9c
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@368f74fb37ae2ca07fbb350b0a20e444f02659fb
     permissions:
       issues: write
     with:
