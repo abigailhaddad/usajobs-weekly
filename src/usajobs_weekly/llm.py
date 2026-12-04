@@ -227,7 +227,10 @@ GENDERED = re.compile(r"\b(?:he|she|him|her|his|hers|himself|herself)\b", re.I)
 
 HYPE = re.compile(r"\b(?:striking(?:ly)?|notabl[ey]|remarkabl[ey]|interesting(?:ly)?|fascinating|surprising(?:ly)?|"
                   r"impressive|intriguing|stunning|incredibl[ey]|amazing|dramatic(?:ally)?|exciting|standout|"
-                  r"eye-catching|crucial|vital|unprecedented|you|your|should|worth|consider|don't miss|squared with)\b",
+                  r"eye-catching|crucial|vital|unprecedented|delv(?:e|es|ing)|tapestry|pivotal|robust|seamless(?:ly)?|"
+                  r"leverag(?:e|es|ed|ing)|underscor(?:e|es|ed|ing)|testament|transformative|game-changer|"
+                  r"cutting-edge|holistic|synergy|empower(?:s|ed|ing)?|unlock(?:s|ed|ing)?|showcas(?:e|es|ed|ing)|"
+                  r"highlighting|paving the way|you|your|should|worth|consider|don't miss|squared with)\b",
                   re.I)
 # A span "from X to Y" across names (agencies, places): filler that says nothing about the jobs (the user, 2026-11-30:
 # "from the Veterans Health Administration to the National Nuclear Security Administration").
@@ -419,10 +422,22 @@ class Opening(NamedTuple):
     top_posting: int | None
 
 
+# How long a posting was open, as the list line writes it (text closed_same_day, closed_after, open_for). The top item
+# sits above that line, so it never repeats it: Claude once stitched that phrase into the middle of its sentence
+# (the Dec 1, 2026 Army National Guard top item; tests/test_edition_summaries.py has the text), and no check read the
+# sentence as a sentence.
+WINDOW = re.compile(r"\bclosed (?:the (?:same )?day it opened|same day|after \d+ days?|within \d+ days?|early)\b"
+                    r"|\b(?:was |were )?open(?:ed)? (?:for )?(?:only )?(?:\d+|one|two) days?\b", re.I)
+
+
 def top_problems(s: Sentence) -> list[str]:
-    """The top item is about one posting: it needs a mention, and every mention names that posting."""
+    """The top item is about one posting: it needs a mention, and every mention names that posting; and it doesn't
+    say how long the posting was open (the line above it does)."""
     ps = {m.posting for m in s.mentions}
-    return [] if len(ps) == 1 else ["top item must name exactly one posting in its mentions"]
+    out = [] if len(ps) == 1 else ["top item must name exactly one posting in its mentions"]
+    if WINDOW.search(s.text):
+        out.append(f"says how long the posting was open ({WINDOW.search(s.text).group(0)}); the list line above it does")
+    return out
 
 
 def synthesis(key: str, digest: str, counts: str, rows: list[dict], agencies_in_week: set[str],

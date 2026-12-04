@@ -35,7 +35,7 @@ METHODS = {
         "Higher-grade federal job postings on USAJobs that were open for applications only briefly.",
         DATA,
         f"- Selection: window and grade rules in [select.py]({CODE}select.py), other pay plans by [pay_equivalents.yaml]({CODE}pay_equivalents.yaml)",
-        f"- Claude: writes the opening and the subject line ({PROMPTS})",
+        f"- Claude: writes one plain line per job on what it does, the opening and the subject line ({PROMPTS})",
         CLAUDE_CHECKS, LIVE),
     "usajobs-oddities": _page(
         "Oddities from the week's federal job postings on USAJobs, in three sections: rarely posted occupations, "
@@ -48,10 +48,11 @@ METHODS = {
         f"a plain title from each job's duties, and copyedits the top-ranked postings ({PROMPTS})",
         CLAUDE_CHECKS, LIVE),
     "spc": _page(
-        "Federal job postings on USAJobs placed in Schedule Policy/Career. No AI is used.",
+        "Federal job postings on USAJobs placed in Schedule Policy/Career.",
         DATA,
-        f"- Selection: the search terms and wording rules in [select.py]({CODE}select.py)",
-        LIVE),
+        f"- Selection: the search terms and wording rules in [select.py]({CODE}select.py); no AI decides what is listed",
+        f"- Claude: writes one plain line per job on what it does ({PROMPTS})",
+        CLAUDE_CHECKS, LIVE),
 }
 
 
