@@ -70,20 +70,28 @@ def _opening(o, df: pd.DataFrame) -> tuple[str | None, tuple[str, str] | None]:
     return o.lead, top
 
 
+def notes(df: pd.DataFrame, use_llm: bool, what: str) -> dict:
+    """control number -> one plain line on what the job does (llm.item_note: its quote must be in the posting, plus the
+    name and length checks). The same call for every topic that gives each job a line. A job whose note fails is still
+    listed, without one (logged)."""
+    from . import llm
+    out = {}
+    if use_llm and len(df):
+        for cn, t, title, ag in zip(df["usajobsControlNumber"], df["text"], df["positionTitle"], df["hiringAgencyName"]):
+            x = llm.item_note(title, ag, str(t), log=log)
+            if x:
+                out[cn] = x
+        log({what: {"shown": len(out), "jobs": len(df), "missing": sorted(set(df["usajobsControlNumber"]) - set(out))}})
+    return out
+
+
 def senior_tech_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     from . import llm
     df = sel.collapse(sel.senior_tech(wk))
     n = int(df["copies"].sum())
     groups = render.by_department(df)
     df = pd.concat([g for _, g in groups]) if groups else df     # digest order = email order
-    note = {}  # control number -> one plain line on what the job does, resting on a sentence in that posting
-    if use_llm and n:
-        for cn, t, title, ag in zip(df["usajobsControlNumber"], df["text"], df["positionTitle"], df["hiringAgencyName"]):
-            x = llm.item_note(title, ag, str(t), log=log)
-            if x:
-                note[cn] = x
-        log({"senior_tech_notes": {"shown": len(note), "jobs": len(df),
-                                   "missing": sorted(set(df["usajobsControlNumber"]) - set(note))}})
+    note = notes(df, use_llm and bool(n), "senior_tech_notes")   # control number -> one plain line on what the job does
     blocks = [(2, d, [render.item(r, "", note.get(r["usajobsControlNumber"])) for _, r in g.iterrows()])
               for d, g in groups]
     lead = top = None
@@ -99,7 +107,8 @@ def short_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     from . import llm
     df = sel.collapse(sel.short_window(wk)).sort_values(["open_days", "positionTitle"])
     n = int(df["copies"].sum())
-    items = [render.item(r, f" — {render.how_long_open(r)}") for _, r in df.iterrows()]
+    note = notes(df, use_llm, "short_notes")
+    items = [render.item(r, f" — {render.how_long_open(r)}", note.get(r["usajobsControlNumber"])) for _, r in df.iterrows()]
     lead = top = None
     if use_llm and n:
         _, d0 = synth.blink_facts(df, {})
@@ -217,7 +226,7 @@ def titles_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     return Part([(3, None, items)], len(items), head=H["titles"])
 
 
-def spc_part(wk: pd.DataFrame) -> Part:
+def spc_part(wk: pd.DataFrame, use_llm: bool = False) -> Part:
     from . import llm
     # Rules, no LLM: select.SPC_IS / SPC_MAYBE were written from every sentence the net matched over 8 weeks.
     cands = sel.spc_candidates(wk)
@@ -245,7 +254,9 @@ def spc_part(wk: pd.DataFrame) -> Part:
         if not rows:
             return [], 0
         df = sel.collapse(pd.DataFrame(rows))
-        return ([render.item(r, T["not_live_checked"] if r["not_live_checked"] else "") for _, r in df.iterrows()],
+        note = notes(df, use_llm, "spc_notes")
+        return ([render.item(r, T["not_live_checked"] if r["not_live_checked"] else "", note.get(r["usajobsControlNumber"]))
+                 for _, r in df.iterrows()],
                 int(df["copies"].sum()))
     (is_items, n), (maybe_items, _) = items(keep), items(maybe)
     log({"spc_candidates": len(cands), "is": len(keep), "maybe": len(maybe), "edited_away_left_out": removed,
@@ -318,7 +329,8 @@ def assemble(key: str, parts: list[Part], claude: bool, scope: str | None = None
             sub = [(lvl, h, lines(xs)) for lvl, h, xs in p.blocks]
             if any(ls for _, _, ls in sub):          # a section with nothing left to list is left out, lead and all
                 blocks += [(2, p.head, [p.lead] if p.lead else None)] + sub
-    return render.body(lead, render.top_lines(top, sentence) if top else None, blocks, key, claude=claude, scope=scope)
+    return render.body(lead, render.top_lines(top, sentence) if top else None, blocks, key, claude=claude, scope=scope,
+                       intro=T.get("intro", {}).get(key))
 
 
 def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> dict | None:
@@ -328,11 +340,11 @@ def build(key: str, week: dt.date, wk: pd.DataFrame, history: pd.DataFrame, use_
     elif key == "short":
         parts = [short_part(wk, use_llm)]
     elif key == "spc":
-        parts = [spc_part(wk)]
+        parts = [spc_part(wk, use_llm)]
     elif key == "usajobs-oddities":
         parts = [weird_part(wk, history, use_llm), titles_part(wk, use_llm), edits_part(wk, use_llm)]
     n = 0 if any(p.preview for p in parts) else sum(p.n for p in parts)
-    claude = use_llm and key != "spc"
+    claude = use_llm        # every topic has Claude-written lines now (spc: one line per job)
     body = assemble(key, parts, claude=claude, scope=scope_line(key, week))
     top, sentence = _pick_top(parts, key)     # the item the email opens with (assemble shows it under the top heading)
     text = wk.loc[wk["usajobsControlNumber"].astype(str) == top.cn, "text"] if top is not None else []
