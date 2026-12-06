@@ -10,7 +10,8 @@ question or exclamation marks, and it must fit. The first of its three options (
 
 Otherwise, and always for a topic with no Claude-written text (spc) or a --no-llm run, the subject is the top item's
 title and agency (fallback()), or the title alone, or the title's head; never a cut with an ellipsis or one that ends
-mid-phrase. An email with no top item gets the topic's name alone.
+mid-phrase. An email with no top item gets the topic's name alone. A failed call (not options the checks turn down)
+is also recorded in llm.CHECK, which holds the topic's send (2026-12-06 rule).
 """
 from __future__ import annotations
 
@@ -191,8 +192,9 @@ def make(name: str, top, sentence: str | None, posting_text: str, write: bool, c
             report.update(subject_options=opts, subject_chosen=written, subject_turned_down=turned_down)
         except llm.CapReached:   # the spending limit stops the run (run.main), not a fallback subject
             raise
-        except Exception as exc:   # the subject is never worth a failed run: fall back
+        except Exception as exc:   # the draft falls back to the title; the failure holds the send (llm.CHECK)
             report["subject_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+            llm.failed("subject", exc)
     s = TEXT["subject"].format(name=name, top=written or fallback(top, n))
     if log:
         log(report | {"subject": s, "subject_fallback": written is None})

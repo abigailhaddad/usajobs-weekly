@@ -5,6 +5,12 @@
 --mode dry-run writes the emails to --out and sends nothing; draft saves checked Buttondown drafts;
 send sends. The LLM steps need ANTHROPIC_API_KEY (or an `ant auth login` profile); --no-llm skips them
 (no openings or notes; the oddities email is then a preview with count 0, so it is never sent that way).
+
+Each topic gets its own topic_mail.LLMCheck (llm.CHECK while it is built), passed to send(). A send is held (draft
+saved, exit 3) when one of that topic's model calls fell back after failing (subject, note shortening), a posting
+was left out because its live page couldn't be fetched (edits, titles), or the run is a send with --no-llm. A topic
+with nothing to send that had such a failure also fails the run instead of passing quietly. Calls that raise stop
+the whole run before anything is sent, as before.
 """
 from __future__ import annotations
 
@@ -18,7 +24,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from topic_mail import HELD_EXIT, posts
+from topic_mail import HELD_EXIT, HeldSend, LLMCheck, posts
 
 from . import data, edits, render, subject, synth, verify
 from . import select as sel
@@ -153,8 +159,9 @@ def edits_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     for _, r in cands.iterrows():
         if use_llm:
             page = edits.fetch_page(r["usajobsControlNumber"])
-            if page is None:  # can't confirm on the live page: leave the posting out
+            if page is None:  # can't confirm on the live page: leave the posting out, and hold the send
                 log({"edits_page_not_fetched_left_out": r["usajobsControlNumber"]})
+                llm.failed(f"live page {r['usajobsControlNumber']}", "could not be fetched; left out of the edits")
                 continue
             errs = llm.copyedit(r["positionTitle"], r["hiringAgencyName"], str(r["text"]))
             live = [e for e in errs if llm.quote_in(e.quote, page, min_len=6)]
@@ -207,6 +214,8 @@ def titles_part(wk: pd.DataFrame, use_llm: bool) -> Part:
             r = d.iloc[b.n]
             if live[r["usajobsControlNumber"]]["state"] in ("gone", "canceled", "title_changed", "fetch_failed"):
                 dropped.append(r["usajobsControlNumber"])
+                if live[r["usajobsControlNumber"]]["state"] == "fetch_failed":   # not known gone: hold the send
+                    llm.failed(f"live page {r['usajobsControlNumber']}", "could not be fetched; left out of the titles")
                 continue
             p = llm.plain_title(r["positionTitle"], synth.duties_section(r["text"]))
             if p is None:
@@ -450,33 +459,52 @@ def main(argv=None) -> int:
     # the run before the first one goes out (llm.CapReached; Abigail, Dec 1, 2026).
     from . import llm
     llm.LEDGER = llm.Ledger(llm.CAP_USD if a.cap is None else a.cap)   # this run's spending, from zero
+    checks = {}   # topic -> its topic_mail.LLMCheck: any problem holds that topic's send
+
+    def build_one(k):
+        llm.CHECK = checks[k] = LLMCheck(required=not a.no_llm)
+        if a.no_llm and a.mode == "send":
+            checks[k].failed("model", "--no-llm: no Claude-written lines")
+        try:
+            return build(k, week, wk, history, use_llm=not a.no_llm)
+        finally:
+            llm.CHECK = None
     try:
-        built = [(k, build(k, week, wk, history, use_llm=not a.no_llm)) for k in keys]
+        built = [(k, build_one(k)) for k in keys]
     except llm.CapReached as exc:
         # nothing written, drafted, sent or posted; the run fails and the notify job opens an issue
         print(f"::error::SPEND CAP REACHED, nothing sent: {exc}. The limit is set well above real spend "
               f"(cap_usd_per_run in src/usajobs_weekly/prompts.yaml), so find out why the run cost that much before "
               f"rerunning (--cap raises it for one run).", file=sys.stderr)
         return CAP_EXIT
-    log({"claude_spend": llm.LEDGER.as_dict()})
+    log({"claude_spend": llm.LEDGER.as_dict(), "llm_checks": {k: c.summary() for k, c in checks.items()}})
     for k, e in built:
         if e is None:
             continue
         (a.out / f"{week}_{k}.md").write_text(e["subject"] + "\n\n" + e["body"])
         print(json.dumps({"topic": e["topic"], "count": e["count"], "file": str(a.out / f"{week}_{k}.md")}))
+        if a.mode == "send" and not e["count"] and checks[k].problems:
+            # nothing to send, but built on failed calls or fetches: not a quiet week
+            print(f"HELD {k}: nothing to send, but " + " | ".join(checks[k].problems), file=sys.stderr)
+            held = True
         if a.mode != "dry-run" and e["count"]:
             from topic_mail import send
             subject = (T["example_prefix"] if a.example else "") + e["subject"]
             edition = e["edition"] + ("-example" if a.example else "")
-            r = send(e["topic"], subject[:250], e["body"], edition=edition, mode=a.mode,
-                     preview_to=a.preview_to or None)
+            try:
+                r = send(e["topic"], subject[:250], e["body"], edition=edition, mode=a.mode,
+                         preview_to=a.preview_to or None, llm=checks[k])
+            except HeldSend as exc:   # draft saved; the other topics still go, and the run fails at the end
+                print(f"HELD {k}: {exc}", file=sys.stderr)
+                held = True
+                continue
             print(json.dumps({"topic": e["topic"], **{x: r.get(x) for x in ("action", "id", "status")}}))
             if a.mode == "send" and not a.example and posts.was_sent(r):
                 p = posts.write_post(Path("."), e["topic"], k, e["edition"], e["subject"], e["body"])
                 print(json.dumps({"post": str(p)}))
     if held:
-        print("HELD: the scheduled send was saved as drafts (live check failed or data looks incomplete; see above); "
-              "failing the run", file=sys.stderr)
+        print("HELD: the scheduled send was saved as drafts (live check failed, data looks incomplete, or a model "
+              "call or page fetch failed; see above); failing the run", file=sys.stderr)
         return HELD_EXIT
     return 0
 

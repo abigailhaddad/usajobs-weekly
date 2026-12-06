@@ -12,7 +12,7 @@ dependencies = [
     "pydantic>=2.7",
     "pyspellchecker>=0.8",
     "pyyaml>=6",
-    "topic-mail @ git+https://github.com/abigailhaddad/topic-mail@368f74f",
+    "topic-mail @ git+https://github.com/abigailhaddad/topic-mail@2ad6892",
 ]
 
 [project.optional-dependencies]

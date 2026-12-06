@@ -17,6 +17,11 @@ characters a token, plus max_tokens of output) and refuses if that could take th
 real cost from the response's usage is added up. Either way CapReached is raised: run.main builds every topic before
 it writes or sends any, so it stops before anything is drafted, sent, posted or saved, and exits 4; the workflow step
 fails and the notify job opens an issue. No partial email.
+
+Failed calls (2026-12-06 rule): a call that fails after the client's retries holds that topic's send. Most calls
+raise out of _parse and stop the run before anything is sent; the ones that fall back instead (the note-shortening
+retry here, the subject in subject.py) record the failure in CHECK, the topic_mail.LLMCheck of the topic being built
+(run.build sets it), and run.main passes it to send(), which saves a draft instead of sending.
 """
 from __future__ import annotations
 
@@ -86,6 +91,13 @@ class Ledger:
 
 
 LEDGER = Ledger()
+CHECK = None   # the topic being built's topic_mail.LLMCheck (run.build sets it); None outside a run
+
+
+def failed(what: str, exc) -> None:
+    """Record a failure that the caller falls back from, so the topic's send is held (CHECK; no-op outside a run)."""
+    if CHECK is not None:
+        CHECK.failed(what, exc)
 
 _client = None
 
@@ -118,6 +130,8 @@ def _parse(model_cls, system: str, user: str, effort: str, max_tokens: int = 400
     LEDGER.add(m, r.usage, what)                                 # CapReached once the run's total passes the limit
     if r.stop_reason == "refusal" or r.parsed_output is None:
         raise RuntimeError(f"no usable answer (stop_reason={r.stop_reason})")
+    if CHECK is not None:
+        CHECK.ok()
     return r.parsed_output
 
 
@@ -589,8 +603,9 @@ def item_note(title: str, agency: str, text: str, log=None) -> str | None:
                 short = shorten_note(n.note)
             except CapReached:   # the spending limit stops the run (run.main)
                 raise
-            except Exception as exc:   # the retry is a nicety: a failed call leaves the job without a line
+            except Exception as exc:   # the job is listed without a line in the draft; the failure holds the send
                 tries.append({"shorten": f"not tried: {type(exc).__name__}"})
+                failed(f"shorten note for {title}", exc)
                 break
             p2 = note_problems(short, n.quote, title, agency, text)
             tries.append({"shorter": short, "problems": p2})
