@@ -11,6 +11,8 @@ from usajobs_weekly import titles as tt
 
 from test_subject import NAME, SENTENCE, TEXT, fake, vet_item
 
+REAL_UNSENT = run.unsent   # conftest replaces run.unsent for every test
+
 
 @pytest.fixture
 def check(monkeypatch):
@@ -156,3 +158,28 @@ def test_item_failures_with_no_count_hold(check):
 def test_helpers_do_nothing_outside_a_run():
     assert llm.CHECK is None
     llm.item_failed("x", "y"), llm.refused("x", "y"), llm.items(3), llm.failed("x", "y")   # no error
+
+
+def test_the_client_is_topic_mails_retrying_client(monkeypatch):
+    import topic_mail
+    built = []
+    monkeypatch.setattr(topic_mail, "anthropic_client", lambda **kw: built.append(kw) or "client")
+    monkeypatch.setattr(llm, "_client", None)
+    assert llm.client() == "client" and llm.client() == "client" and built == [{}]
+
+
+def test_a_retry_skips_topics_whose_edition_already_went_out(monkeypatch, capsys):
+    import datetime as dt
+    seen = []
+
+    def find(tag, edition, api_key=None):
+        seen.append((tag, edition))
+        if tag == run.TOPICS["short"]["tag"]:
+            return [{"status": "sent"}]
+        if tag == run.TOPICS["spc"]["tag"]:
+            return [{"status": "draft"}]
+        raise RuntimeError("Buttondown is down")
+    monkeypatch.setattr("topic_mail.core.find_edition", find)
+    keys = REAL_UNSENT(["short", "spc", "senior-tech"], dt.date(2026, 11, 30))
+    assert keys == ["spc", "senior-tech"]            # sent: skipped; a draft or an unreachable lookup: still built
+    assert {e for _, e in seen} == {"2026-11-30"}    # the edition is the week's Monday, not a clock time

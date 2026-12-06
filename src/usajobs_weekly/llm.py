@@ -38,7 +38,6 @@ from typing import Literal, NamedTuple
 
 import yaml
 
-import anthropic
 from pydantic import BaseModel, create_model
 
 CONFIG = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text(encoding="utf-8"))
@@ -136,7 +135,8 @@ _client = None
 def client():
     global _client
     if _client is None:
-        _client = anthropic.Anthropic()
+        from topic_mail import anthropic_client   # retries overloads and rate limits for minutes (waits 2 to 120 s)
+        _client = anthropic_client()
     return _client
 
 

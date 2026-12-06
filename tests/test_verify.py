@@ -123,6 +123,7 @@ def _fake_week(monkeypatch, safe):
         return {"action": mode}
     fake = types.ModuleType("topic_mail")
     fake.send = send
+    fake.retry_waited = lambda: 0.0
     monkeypatch.setitem(sys.modules, "topic_mail", fake)
     return run, modes
 

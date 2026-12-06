@@ -44,6 +44,26 @@ def last_full_week(today: dt.date) -> dt.date:
     return monday - dt.timedelta(days=7)
 
 
+def unsent(keys: list[str], week: dt.date) -> list[str]:
+    """The topics whose edition for this week Buttondown does not already have sent or scheduled. A second run (the
+    automatic same-day retry) then builds, and spends on the model for, only the topics that still need it; send()
+    would skip a sent edition anyway, after the model calls were paid for. If Buttondown can't be asked, every topic
+    is kept: the build and send() proceed as before."""
+    from topic_mail.core import DONE, find_edition
+    out = []
+    for k in keys:
+        try:
+            done = [e for e in find_edition(TOPICS[k]["tag"], week.isoformat()) if e.get("status") in DONE]
+        except Exception as exc:   # noqa: BLE001
+            print(f"could not check Buttondown for {k} ({exc}); building it", file=sys.stderr)
+            done = []
+        if done:
+            print(f"{k}: the {week} edition is already {done[0].get('status')}; skipping it", file=sys.stderr)
+        else:
+            out.append(k)
+    return out
+
+
 def log(x) -> None:
     print(json.dumps(x, default=str), file=sys.stderr)
 
@@ -442,6 +462,12 @@ def main(argv=None) -> int:
             ap.error(f"unknown topic {k}; known: {', '.join(TOPICS)}")
     if a.no_live_check and a.mode != "dry-run":
         ap.error("--no-live-check is for dry runs only; drafts and sends are always checked against usajobs.gov")
+    if a.mode == "send" and not a.example:
+        keys = unsent(keys, week)
+        if not keys:
+            print(f"every topic's {week} edition is already sent or scheduled; nothing built, no model calls",
+                  file=sys.stderr)
+            return 0
     wk = data.load_week(week)
     tests = sel.test_postings(wk)
     print(json.dumps({"test_postings_left_out": wk.loc[tests, "usajobsControlNumber"].tolist()}), file=sys.stderr)
@@ -490,7 +516,8 @@ def main(argv=None) -> int:
               f"(cap_usd_per_run in src/usajobs_weekly/prompts.yaml), so find out why the run cost that much before "
               f"rerunning (--cap raises it for one run).", file=sys.stderr)
         return CAP_EXIT
-    log({"claude_spend": llm.LEDGER.as_dict(), "llm_checks": {k: c.summary() | {"notes": c.notes} for k, c in checks.items()}})
+    from topic_mail import retry_waited
+    log({"claude_spend": llm.LEDGER.as_dict(), "retry_waited_s": round(retry_waited(), 1), "llm_checks": {k: c.summary() | {"notes": c.notes} for k, c in checks.items()}})
     for k, e in built:
         if e is None:
             continue
