@@ -139,6 +139,22 @@ def _extract() -> dict:
     return _EXTRACT
 
 
+def covers_week(week_start: dt.date) -> str | None:
+    """None when the extract was built after the week ended (on or after the Monday that follows it), so Sunday's
+    postings can be in it. Otherwise a sentence saying it was not: a mirror that stopped updating partway through
+    the week (a day at half its usual postings passes thin_days) is caught by this, not by the day counts."""
+    as_of = _extract()["info"].get("as_of")
+    try:
+        built = dt.date.fromisoformat(str(as_of)[:10])
+    except ValueError:
+        return f"the weekly extract's as_of ({as_of!r}) is not a date, so it cannot be compared with the week"
+    need = week_start + dt.timedelta(days=7)
+    if built < need:
+        return (f"the weekly extract is as of {built}, before the week of {week_start} ended and was collected "
+                f"(needs {need} or later)")
+    return None
+
+
 def _read(part: str, columns: list[str], where: str, reaches: dt.date) -> pd.DataFrame:
     """`columns` of the extract's `part` rows matching `where`, in month-file order. `reaches` is the earliest open
     date the query needs: an extract that starts after it would return fewer rows than the month files hold, so
