@@ -7,8 +7,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WF = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly.yml").read_text())
-PIN = "afb6690"   # the pip pin (short)
-SHA = "afb669023da7264360579969c7f1ed7086425790"   # uses: lines need the full SHA
+PIN = "d4556fd"   # the pip pin (short)
+SHA = "d4556fd10caed3981a26777a7c57f3b7b53f206c"   # uses: lines need the full SHA
 
 
 def test_send_step_uses_send_mode():

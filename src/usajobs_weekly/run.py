@@ -7,10 +7,12 @@ send sends. The LLM steps need ANTHROPIC_API_KEY (or an `ant auth login` profile
 (no openings or notes; the oddities email is then a preview with count 0, so it is never sent that way).
 
 Each topic gets its own topic_mail.LLMCheck (llm.CHECK while it is built), passed to send(). A send is held (draft
-saved, exit 3) when one of that topic's model calls fell back after failing (subject, note shortening), a posting
-was left out because its live page couldn't be fetched (edits, titles), or the run is a send with --no-llm. A topic
-with nothing to send that had such a failure also fails the run instead of passing quietly. Calls that raise stop
-the whole run before anything is sent, as before.
+saved, exit 3) when one of that topic's model calls fell back after an API failure (subject, note shortening), or the
+run is a send with --no-llm. Whole-run problems (the live check can't confirm the week, the data looks incomplete)
+already hold every topic. One posting whose live page won't fetch (edits, titles) or that the model refuses is
+logged (llm_checks notes) and doesn't hold; more than half of the postings a topic tried to read failing does.
+A topic with nothing to send that had a hold-worthy problem also fails the run instead of passing quietly. Calls
+that raise stop the whole run before anything is sent, as before.
 """
 from __future__ import annotations
 
@@ -83,6 +85,7 @@ def notes(df: pd.DataFrame, use_llm: bool, what: str) -> dict:
     from . import llm
     out = {}
     if use_llm and len(df):
+        llm.items(len(df))      # the postings this section tries to give a line: the denominator for refusals
         for cn, t, title, ag in zip(df["usajobsControlNumber"], df["text"], df["positionTitle"], df["hiringAgencyName"]):
             x = llm.item_note(title, ag, str(t), log=log)
             if x:
@@ -139,6 +142,8 @@ def scope_line(key: str, week: dt.date) -> str:
 def weird_part(wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> Part:
     from . import llm
     df = sel.collapse(sel.weird_jobs(wk, sel.rare_series_counts(history), below=RARE_BELOW)).sort_values("prior_year_count")
+    if use_llm:
+        llm.items(len(df))      # the postings this section tries to give a line: the denominator for refusals
     n = int(df["copies"].sum())
     items = []
     for _, r in df.iterrows():
@@ -156,14 +161,21 @@ def edits_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     h = edits.hits(wk)
     cands = edits.candidates(wk, h)
     found = []
+    if use_llm:
+        llm.items(len(cands))   # the postings this section tries to read (page and copyedit): the denominator
     for _, r in cands.iterrows():
         if use_llm:
             page = edits.fetch_page(r["usajobsControlNumber"])
-            if page is None:  # can't confirm on the live page: leave the posting out, and hold the send
+            if page is None:  # can't confirm on the live page: leave the posting out; logged, holds only past half
                 log({"edits_page_not_fetched_left_out": r["usajobsControlNumber"]})
-                llm.failed(f"live page {r['usajobsControlNumber']}", "could not be fetched; left out of the edits")
+                llm.item_failed(f"live page {r['usajobsControlNumber']}", "could not be fetched; left out of the edits")
                 continue
-            errs = llm.copyedit(r["positionTitle"], r["hiringAgencyName"], str(r["text"]))
+            try:
+                errs = llm.copyedit(r["positionTitle"], r["hiringAgencyName"], str(r["text"]))
+            except llm.NoUsableAnswer as exc:   # one posting the model refused: left out of the edits, logged
+                log({"edits_no_usable_answer_left_out": r["usajobsControlNumber"]})
+                llm.refused(f"copyedit {r['usajobsControlNumber']}", exc)
+                continue
             live = [e for e in errs if llm.quote_in(e.quote, page, min_len=6)]
             if len(live) < len(errs):
                 log({"edits_not_on_live_page": r["usajobsControlNumber"], "dropped": [e.quote for e in errs if e not in live]})
@@ -209,13 +221,14 @@ def titles_part(wk: pd.DataFrame, use_llm: bool) -> Part:
         picks = llm.bad_titles(d["positionTitle"].tolist(), tt.ASK)
         # These come from every title in the week, not a topic list, so check them on usajobs.gov here.
         live = verify.check_all([(d.iloc[b.n]["usajobsControlNumber"], d.iloc[b.n]["positionTitle"]) for b in picks])
+        llm.items(len(picks))   # the postings this section tries to read (live page, then plain title): the denominator
         dropped = []
         for b in picks:
             r = d.iloc[b.n]
             if live[r["usajobsControlNumber"]]["state"] in ("gone", "canceled", "title_changed", "fetch_failed"):
                 dropped.append(r["usajobsControlNumber"])
-                if live[r["usajobsControlNumber"]]["state"] == "fetch_failed":   # not known gone: hold the send
-                    llm.failed(f"live page {r['usajobsControlNumber']}", "could not be fetched; left out of the titles")
+                if live[r["usajobsControlNumber"]]["state"] == "fetch_failed":   # not known gone: logged, holds past half
+                    llm.item_failed(f"live page {r['usajobsControlNumber']}", "could not be fetched; left out of the titles")
                 continue
             p = llm.plain_title(r["positionTitle"], synth.duties_section(r["text"]))
             if p is None:
@@ -477,7 +490,7 @@ def main(argv=None) -> int:
               f"(cap_usd_per_run in src/usajobs_weekly/prompts.yaml), so find out why the run cost that much before "
               f"rerunning (--cap raises it for one run).", file=sys.stderr)
         return CAP_EXIT
-    log({"claude_spend": llm.LEDGER.as_dict(), "llm_checks": {k: c.summary() for k, c in checks.items()}})
+    log({"claude_spend": llm.LEDGER.as_dict(), "llm_checks": {k: c.summary() | {"notes": c.notes} for k, c in checks.items()}})
     for k, e in built:
         if e is None:
             continue
@@ -504,7 +517,7 @@ def main(argv=None) -> int:
                 print(json.dumps({"post": str(p)}))
     if held:
         print("HELD: the scheduled send was saved as drafts (live check failed, data looks incomplete, or a model "
-              "call or page fetch failed; see above); failing the run", file=sys.stderr)
+              "call failed or too many postings couldn't be read; see above); failing the run", file=sys.stderr)
         return HELD_EXIT
     return 0
 

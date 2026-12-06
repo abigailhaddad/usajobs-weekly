@@ -11,7 +11,7 @@ question or exclamation marks, and it must fit. The first of its three options (
 Otherwise, and always for a topic with no Claude-written text (spc) or a --no-llm run, the subject is the top item's
 title and agency (fallback()), or the title alone, or the title's head; never a cut with an ellipsis or one that ends
 mid-phrase. An email with no top item gets the topic's name alone. A failed call (not options the checks turn down)
-is also recorded in llm.CHECK, which holds the topic's send (2026-12-06 rule).
+is also recorded in llm.CHECK (an API failure), which holds the topic's send (2026-12-05 rule).
 """
 from __future__ import annotations
 
