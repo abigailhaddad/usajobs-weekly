@@ -108,6 +108,7 @@ def _fake_week(monkeypatch, safe):
     monkeypatch.setattr(run.data, "load_history", lambda week: wk)
     monkeypatch.setattr(run.sel, "test_postings", lambda w: pd.Series([False] * len(w)))
     monkeypatch.setattr(run.data, "thin_days", lambda w, h, week: [])
+    monkeypatch.setattr(run.data, "covers_week", lambda week: None)
     monkeypatch.setattr(run, "check_live", lambda keys, w, h: (w, {"safe_to_send": safe, "fetch_failed": 1, "postings": 1}))
     monkeypatch.setattr(run, "build", lambda k, week, w, h, use_llm: {
         "topic": k, "subject": "S", "body": "B", "count": 1, "edition": str(week)})
@@ -191,7 +192,7 @@ def test_a_quiet_topic_with_a_failed_call_fails_the_run(monkeypatch, tmp_path, c
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     rc = run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")])
-    assert rc == 3 and modes == [] and "HELD short: nothing to send" in capsys.readouterr().err
+    assert rc == 3 and modes == [] and "HELD: short: the week looks quiet" in capsys.readouterr().err
 
 
 def test_a_quiet_topic_without_failures_stays_green(monkeypatch, tmp_path):
@@ -310,3 +311,44 @@ def test_a_source_down_holds_the_send(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")]) == 3
     assert modes == ["draft"] and "usajobs mirror" in capsys.readouterr().err
+
+
+def test_a_stale_extract_holds_a_send_as_a_draft(monkeypatch, tmp_path, capsys):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    monkeypatch.setattr(run.data, "covers_week", lambda week: "the weekly extract is as of 2026-11-20, before the week ended")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    rc = run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")])
+    assert rc == 3 and modes == ["draft"] and "DATA LOOKS INCOMPLETE: the weekly extract is as of" in capsys.readouterr().err
+
+
+def test_a_topic_with_no_items_is_not_quiet_when_the_extract_is_stale(monkeypatch, tmp_path, capsys):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    monkeypatch.setattr(run.data, "covers_week", lambda week: "the weekly extract is as of 2026-11-20, before the week ended")
+    _failing_build(run, monkeypatch, set(), count=0)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    for mode in ("send", "draft", "dry-run"):
+        rc = run.main(["--week", "2026-11-16", "--topics", "short", "--mode", mode, "--out", str(tmp_path / "out")])
+        assert rc == 3, mode
+    assert modes == [] and "the week looks quiet, but the data may not be complete" in capsys.readouterr().err
+
+
+def test_a_topic_with_no_items_is_not_quiet_when_a_weekday_is_thin(monkeypatch, tmp_path):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    monkeypatch.setattr(run.data, "thin_days", lambda w, h, week: [
+        {"day": "2026-11-18", "weekday": "Wednesday", "postings": 5, "trailing_median": 100.0}])
+    _failing_build(run, monkeypatch, set(), count=0)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "draft", "--out", str(tmp_path / "out")]) == 3
+
+
+def test_a_rerun_after_a_sent_edition_writes_what_buttondown_has(monkeypatch, tmp_path):
+    import sys
+    run, modes = _fake_week(monkeypatch, safe=True)
+    sys.modules["topic_mail"].send = lambda *a, **k: {"action": "skipped: already sent", "status": "sent", "id": "x",
+        "subject": "What readers got", "body": "Text that went out", "publish_date": "2026-11-24T14:00:00Z"}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")]) == 0
+    post = (tmp_path / "posts" / "short" / "2026-11-16.md").read_text()
+    assert 'subject: "What readers got"' in post and "Text that went out" in post and "sent_at: 2026-11-24T14:00:00Z" in post

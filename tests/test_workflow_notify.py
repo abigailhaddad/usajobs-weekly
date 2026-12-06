@@ -7,8 +7,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WF = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly.yml").read_text())
-PIN = "8d24c39"   # the pip pin (short)
-SHA = "8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e"   # uses: lines need the full SHA
+PIN = "1533528"   # the pip pin (short)
+SHA = "15335284bae4b61bf3212f8d4fb349de39259eed"   # uses: lines need the full SHA
 
 
 def test_send_step_uses_send_mode():
@@ -67,3 +67,7 @@ def test_only_the_worker_schedules_the_run():
     # GitHub's schedule fired hours late or not at all; the newsletter-cron Worker's dispatch is the only scheduled run,
     # so a GitHub schedule would only add a late second run.
     assert set(WF[True]) == {"workflow_dispatch"}
+
+
+def test_a_manual_run_waits_for_a_scheduled_one():
+    assert WF["concurrency"] == {"group": "${{ github.workflow }}", "cancel-in-progress": False}

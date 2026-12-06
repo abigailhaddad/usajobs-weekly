@@ -178,3 +178,20 @@ def test_another_version_fails(tmp_path, monkeypatch):
     publish(tmp_path, monkeypatch, sidecar_edit=lambda info: info.update(version=2))
     with pytest.raises(data.ExtractError, match="version 2"):
         data.load_week(WEEK)
+
+
+def test_covers_week_needs_an_extract_built_after_the_week_ended(tmp_path, monkeypatch):
+    # WEEK is a Monday; the extract must be as of the following Monday or later (Sunday's postings are in by then)
+    for i, (days, covered) in enumerate([(7, True), (6, False), (3, False)]):   # 6: built on the Sunday itself
+        data._EXTRACT.clear()
+        (tmp_path / str(i)).mkdir()
+        publish(tmp_path / str(i), monkeypatch, as_of=WEEK + dt.timedelta(days=days))
+        assert (data.covers_week(WEEK) is None) == covered
+        assert covered or "before the week of" in data.covers_week(WEEK)
+
+
+def test_covers_week_with_an_unreadable_as_of_is_a_problem(tmp_path, monkeypatch):
+    def bad(info):
+        info["as_of"] = "yesterday"
+    publish(tmp_path, monkeypatch, sidecar_edit=bad)
+    assert "not a date" in data.covers_week(WEEK)

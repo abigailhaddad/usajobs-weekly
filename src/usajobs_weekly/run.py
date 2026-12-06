@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from topic_mail import HELD_EXIT, HeldSend, LLMCheck, posts
+from topic_mail import HELD_EXIT, HeldSend, LLMCheck, posts, quiet_exit
 
 from . import data, edits, render, subject, synth, verify
 from . import select as sel
@@ -477,7 +477,19 @@ def main(argv=None) -> int:
     held = False   # a held send saves drafts and then fails the run, so someone notices
     thin = data.thin_days(wk, history, week)    # a weekday the mirror may not have finished collecting
     (a.out / f"{week}_completeness.json").write_text(json.dumps({"thin_days": thin, "threshold": data.THIN}, indent=2))
+    problems = []   # what says the week's data may be incomplete: a quiet topic is only quiet if this is empty
+    stale = data.covers_week(week)
+    if stale:
+        problems.append(stale)
+        print(f"DATA LOOKS INCOMPLETE: {stale}", file=sys.stderr)
+        if a.mode == "send":
+            print("NOT SENDING, saving drafts instead: wait for the publisher's next extract, then send by hand",
+                  file=sys.stderr)
+            a.mode = "draft"
+            held = True
     if thin:
+        problems.append(f"{len(thin)} weekday(s) under {data.THIN:.0%} of the trailing median: "
+                        + ", ".join(t["day"] for t in thin))
         days = "; ".join(f"{t['weekday']} {t['day']}: {t['postings']:,} postings, trailing median {t['trailing_median']:,.0f}"
                          for t in thin)
         print(f"DATA LOOKS INCOMPLETE (under {data.THIN:.0%} of the trailing weekday median): {days}", file=sys.stderr)
@@ -494,6 +506,8 @@ def main(argv=None) -> int:
                   "could not be checked on usajobs.gov", file=sys.stderr)
             a.mode = "draft"
             held = True
+        if not live["safe_to_send"]:
+            problems.append(f"{live['fetch_failed']} of {live['postings']} postings could not be checked on usajobs.gov")
     # Every topic is built before any is written or sent: reaching the Claude spending limit in the last topic stops
     # the run before the first one goes out (llm.CapReached; Abigail, Dec 1, 2026).
     from . import llm
@@ -523,10 +537,10 @@ def main(argv=None) -> int:
             continue
         (a.out / f"{week}_{k}.md").write_text(e["subject"] + "\n\n" + e["body"])
         print(json.dumps({"topic": e["topic"], "count": e["count"], "file": str(a.out / f"{week}_{k}.md")}))
-        if a.mode == "send" and not e["count"] and checks[k].problems:
-            # nothing to send, but built on failed calls or fetches: not a quiet week
-            print(f"HELD {k}: nothing to send, but " + " | ".join(checks[k].problems), file=sys.stderr)
-            held = True
+        if not e["count"]:
+            # nothing to send: only quiet if the data checks and the model calls found nothing wrong (any mode)
+            if quiet_exit(problems + checks[k].problems, k):
+                held = True
         if a.mode != "dry-run" and e["count"]:
             from topic_mail import send
             subject = (T["example_prefix"] if a.example else "") + e["subject"]
@@ -540,7 +554,8 @@ def main(argv=None) -> int:
                 continue
             print(json.dumps({"topic": e["topic"], **{x: r.get(x) for x in ("action", "id", "status")}}))
             if a.mode == "send" and not a.example and posts.was_sent(r):
-                p = posts.write_post(Path("."), e["topic"], k, e["edition"], e["subject"], e["body"])
+                subject_sent, body_sent, when = posts.sent_copy(r, e["subject"], e["body"])
+                p = posts.write_post(Path("."), e["topic"], k, e["edition"], subject_sent, body_sent, sent_at=when)
                 print(json.dumps({"post": str(p)}))
     if held:
         print("HELD: the scheduled send was saved as drafts (live check failed, data looks incomplete, or a model "
