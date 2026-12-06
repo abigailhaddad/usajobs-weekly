@@ -112,8 +112,18 @@ def _fake_week(monkeypatch, safe):
     monkeypatch.setattr(run, "build", lambda k, week, w, h, use_llm: {
         "topic": k, "subject": "S", "body": "B", "count": 1, "edition": str(week)})
     modes = []
+    import topic_mail
+
+    def send(topic, subject, body, edition, mode, preview_to, llm=None):
+        """topic_mail.send's hold, without the network: mode send with llm problems saves a draft and raises."""
+        if mode == "send" and llm is not None and llm.problems:
+            modes.append("draft")
+            raise topic_mail.HeldSend(list(llm.problems), {"action": "draft"})
+        modes.append(mode)
+        return {"action": mode}
     fake = types.ModuleType("topic_mail")
-    fake.send = lambda topic, subject, body, edition, mode, preview_to: modes.append(mode) or {"action": "draft"}
+    fake.send = send
+    fake.retry_waited = lambda: 0.0
     monkeypatch.setitem(sys.modules, "topic_mail", fake)
     return run, modes
 
@@ -136,8 +146,84 @@ def test_safe_send_and_drafts_stay_green(monkeypatch, tmp_path):
     run, modes = _fake_week(monkeypatch, safe=True)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(run.posts, "was_sent", lambda r: False)
-    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--no-llm", "--out", str(tmp_path / "out")]) == 0
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")   # build is faked: no call is made
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")]) == 0
     assert modes == ["send"]
+
+
+# 2026-12-05 rule (topic_mail.LLMCheck, one per topic): a failed model call or a source down holds that topic's send;
+# one posting's failed fetch or refusal holds only past half of the topic's postings.
+def _failing_build(run, monkeypatch, fail_in, count=1, how="api"):
+    def build(k, week, w, h, use_llm):
+        if k in fail_in:
+            if how == "api":
+                run_llm.failed("subject", RuntimeError("overloaded after retries"))
+            elif how == "one_item":
+                run_llm.items(10)
+                run_llm.item_failed("live page 1", "HTTP 503")
+            elif how == "most_items":
+                run_llm.items(10)
+                for i in range(6):
+                    run_llm.item_failed(f"live page {i}", "HTTP 503")
+            elif how == "source_down":
+                run_llm.CHECK.source_down("usajobs mirror", "dataset unreadable")
+        return {"topic": k, "subject": "S", "body": "B", "count": count, "edition": str(week)}
+    from usajobs_weekly import llm as run_llm
+    monkeypatch.setattr(run, "build", build)
+
+
+def test_a_failed_call_holds_only_its_topic_and_fails_the_run(monkeypatch, tmp_path, capsys):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    _failing_build(run, monkeypatch, {"short"})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(run.posts, "was_sent", lambda r: r.get("action") == "send")
+    rc = run.main(["--week", "2026-11-16", "--topics", "short,senior-tech", "--mode", "send", "--out", str(tmp_path / "out")])
+    assert rc == 3 and modes == ["draft", "send"]          # short held (draft saved), senior-tech sent
+    err = capsys.readouterr().err
+    assert "HELD short" in err and "subject: RuntimeError: overloaded" in err
+    assert not (tmp_path / "posts" / "short").exists() and (tmp_path / "posts" / "senior-tech").exists()
+
+
+def test_a_quiet_topic_with_a_failed_call_fails_the_run(monkeypatch, tmp_path, capsys):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    _failing_build(run, monkeypatch, {"short"}, count=0)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    rc = run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")])
+    assert rc == 3 and modes == [] and "HELD short: nothing to send" in capsys.readouterr().err
+
+
+def test_a_quiet_topic_without_failures_stays_green(monkeypatch, tmp_path):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    _failing_build(run, monkeypatch, set(), count=0)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")]) == 0
+
+
+def test_no_llm_send_holds(monkeypatch, tmp_path):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--no-llm", "--out", str(tmp_path / "out")]) == 3
+    assert modes == ["draft"]
+
+
+def test_missing_key_refuses_to_run(monkeypatch, tmp_path):
+    import pytest
+    run, modes = _fake_week(monkeypatch, safe=True)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as e:
+        run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")])
+    assert e.value.code == 2 and modes == []
+
+
+def test_failures_still_build_drafts(monkeypatch, tmp_path):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    _failing_build(run, monkeypatch, {"short"})
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "draft", "--out", str(tmp_path / "out")]) == 0
+    assert modes == ["draft"]
 
 
 # ── is the week's data complete? ───────────────────────────────────────────
@@ -194,3 +280,33 @@ def test_thin_week_holds_the_send(monkeypatch, tmp_path, capsys):
     assert rc == 3 and modes == ["draft"]
     assert "Wednesday 2026-11-18: 120 postings, trailing median 1,100" in err and "HELD" in err
     assert (tmp_path / "out" / "2026-11-16_completeness.json").exists()
+
+
+def test_one_item_failing_does_not_hold_the_send(monkeypatch, tmp_path, capsys):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    _failing_build(run, monkeypatch, {"short"}, how="one_item")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(run.posts, "was_sent", lambda r: r.get("action") == "send")
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")]) == 0
+    assert modes == ["send"]
+    log = [x for x in capsys.readouterr().err.splitlines() if "llm_checks" in x]
+    assert log and "live page 1: HTTP 503" in log[0]
+
+
+def test_more_than_half_the_items_failing_holds_the_send(monkeypatch, tmp_path, capsys):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    _failing_build(run, monkeypatch, {"short"}, how="most_items")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")]) == 3
+    assert modes == ["draft"] and "6 of 10 items failed" in capsys.readouterr().err
+
+
+def test_a_source_down_holds_the_send(monkeypatch, tmp_path, capsys):
+    run, modes = _fake_week(monkeypatch, safe=True)
+    _failing_build(run, monkeypatch, {"short"}, how="source_down")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")]) == 3
+    assert modes == ["draft"] and "usajobs mirror" in capsys.readouterr().err

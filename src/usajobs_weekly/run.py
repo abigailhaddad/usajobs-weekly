@@ -5,6 +5,14 @@
 --mode dry-run writes the emails to --out and sends nothing; draft saves checked Buttondown drafts;
 send sends. The LLM steps need ANTHROPIC_API_KEY (or an `ant auth login` profile); --no-llm skips them
 (no openings or notes; the oddities email is then a preview with count 0, so it is never sent that way).
+
+Each topic gets its own topic_mail.LLMCheck (llm.CHECK while it is built), passed to send(). A send is held (draft
+saved, exit 3) when one of that topic's model calls fell back after an API failure (subject, note shortening), or the
+run is a send with --no-llm. Whole-run problems (the live check can't confirm the week, the data looks incomplete)
+already hold every topic. One posting whose live page won't fetch (edits, titles) or that the model refuses is
+logged (llm_checks notes) and doesn't hold; more than half of the postings a topic tried to read failing does.
+A topic with nothing to send that had a hold-worthy problem also fails the run instead of passing quietly. Calls
+that raise stop the whole run before anything is sent, as before.
 """
 from __future__ import annotations
 
@@ -18,7 +26,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from topic_mail import HELD_EXIT, posts
+from topic_mail import HELD_EXIT, HeldSend, LLMCheck, posts
 
 from . import data, edits, render, subject, synth, verify
 from . import select as sel
@@ -34,6 +42,26 @@ H = T["headings"]
 def last_full_week(today: dt.date) -> dt.date:
     monday = today - dt.timedelta(days=today.weekday())
     return monday - dt.timedelta(days=7)
+
+
+def unsent(keys: list[str], week: dt.date) -> list[str]:
+    """The topics whose edition for this week Buttondown does not already have sent or scheduled. A second run (the
+    automatic same-day retry) then builds, and spends on the model for, only the topics that still need it; send()
+    would skip a sent edition anyway, after the model calls were paid for. If Buttondown can't be asked, every topic
+    is kept: the build and send() proceed as before."""
+    from topic_mail.core import DONE, find_edition
+    out = []
+    for k in keys:
+        try:
+            done = [e for e in find_edition(TOPICS[k]["tag"], week.isoformat()) if e.get("status") in DONE]
+        except Exception as exc:   # noqa: BLE001
+            print(f"could not check Buttondown for {k} ({exc}); building it", file=sys.stderr)
+            done = []
+        if done:
+            print(f"{k}: the {week} edition is already {done[0].get('status')}; skipping it", file=sys.stderr)
+        else:
+            out.append(k)
+    return out
 
 
 def log(x) -> None:
@@ -77,6 +105,7 @@ def notes(df: pd.DataFrame, use_llm: bool, what: str) -> dict:
     from . import llm
     out = {}
     if use_llm and len(df):
+        llm.items(len(df))      # the postings this section tries to give a line: the denominator for refusals
         for cn, t, title, ag in zip(df["usajobsControlNumber"], df["text"], df["positionTitle"], df["hiringAgencyName"]):
             x = llm.item_note(title, ag, str(t), log=log)
             if x:
@@ -133,6 +162,8 @@ def scope_line(key: str, week: dt.date) -> str:
 def weird_part(wk: pd.DataFrame, history: pd.DataFrame, use_llm: bool) -> Part:
     from . import llm
     df = sel.collapse(sel.weird_jobs(wk, sel.rare_series_counts(history), below=RARE_BELOW)).sort_values("prior_year_count")
+    if use_llm:
+        llm.items(len(df))      # the postings this section tries to give a line: the denominator for refusals
     n = int(df["copies"].sum())
     items = []
     for _, r in df.iterrows():
@@ -150,13 +181,21 @@ def edits_part(wk: pd.DataFrame, use_llm: bool) -> Part:
     h = edits.hits(wk)
     cands = edits.candidates(wk, h)
     found = []
+    if use_llm:
+        llm.items(len(cands))   # the postings this section tries to read (page and copyedit): the denominator
     for _, r in cands.iterrows():
         if use_llm:
             page = edits.fetch_page(r["usajobsControlNumber"])
-            if page is None:  # can't confirm on the live page: leave the posting out
+            if page is None:  # can't confirm on the live page: leave the posting out; logged, holds only past half
                 log({"edits_page_not_fetched_left_out": r["usajobsControlNumber"]})
+                llm.item_failed(f"live page {r['usajobsControlNumber']}", "could not be fetched; left out of the edits")
                 continue
-            errs = llm.copyedit(r["positionTitle"], r["hiringAgencyName"], str(r["text"]))
+            try:
+                errs = llm.copyedit(r["positionTitle"], r["hiringAgencyName"], str(r["text"]))
+            except llm.NoUsableAnswer as exc:   # one posting the model refused: left out of the edits, logged
+                log({"edits_no_usable_answer_left_out": r["usajobsControlNumber"]})
+                llm.refused(f"copyedit {r['usajobsControlNumber']}", exc)
+                continue
             live = [e for e in errs if llm.quote_in(e.quote, page, min_len=6)]
             if len(live) < len(errs):
                 log({"edits_not_on_live_page": r["usajobsControlNumber"], "dropped": [e.quote for e in errs if e not in live]})
@@ -202,11 +241,14 @@ def titles_part(wk: pd.DataFrame, use_llm: bool) -> Part:
         picks = llm.bad_titles(d["positionTitle"].tolist(), tt.ASK)
         # These come from every title in the week, not a topic list, so check them on usajobs.gov here.
         live = verify.check_all([(d.iloc[b.n]["usajobsControlNumber"], d.iloc[b.n]["positionTitle"]) for b in picks])
+        llm.items(len(picks))   # the postings this section tries to read (live page, then plain title): the denominator
         dropped = []
         for b in picks:
             r = d.iloc[b.n]
             if live[r["usajobsControlNumber"]]["state"] in ("gone", "canceled", "title_changed", "fetch_failed"):
                 dropped.append(r["usajobsControlNumber"])
+                if live[r["usajobsControlNumber"]]["state"] == "fetch_failed":   # not known gone: logged, holds past half
+                    llm.item_failed(f"live page {r['usajobsControlNumber']}", "could not be fetched; left out of the titles")
                 continue
             p = llm.plain_title(r["positionTitle"], synth.duties_section(r["text"]))
             if p is None:
@@ -420,6 +462,12 @@ def main(argv=None) -> int:
             ap.error(f"unknown topic {k}; known: {', '.join(TOPICS)}")
     if a.no_live_check and a.mode != "dry-run":
         ap.error("--no-live-check is for dry runs only; drafts and sends are always checked against usajobs.gov")
+    if a.mode == "send" and not a.example:
+        keys = unsent(keys, week)
+        if not keys:
+            print(f"every topic's {week} edition is already sent or scheduled; nothing built, no model calls",
+                  file=sys.stderr)
+            return 0
     wk = data.load_week(week)
     tests = sel.test_postings(wk)
     print(json.dumps({"test_postings_left_out": wk.loc[tests, "usajobsControlNumber"].tolist()}), file=sys.stderr)
@@ -450,33 +498,53 @@ def main(argv=None) -> int:
     # the run before the first one goes out (llm.CapReached; Abigail, Dec 1, 2026).
     from . import llm
     llm.LEDGER = llm.Ledger(llm.CAP_USD if a.cap is None else a.cap)   # this run's spending, from zero
+    checks = {}   # topic -> its topic_mail.LLMCheck: any problem holds that topic's send
+
+    def build_one(k):
+        llm.CHECK = checks[k] = LLMCheck(required=not a.no_llm)
+        if a.no_llm and a.mode == "send":
+            checks[k].failed("model", "--no-llm: no Claude-written lines")
+        try:
+            return build(k, week, wk, history, use_llm=not a.no_llm)
+        finally:
+            llm.CHECK = None
     try:
-        built = [(k, build(k, week, wk, history, use_llm=not a.no_llm)) for k in keys]
+        built = [(k, build_one(k)) for k in keys]
     except llm.CapReached as exc:
         # nothing written, drafted, sent or posted; the run fails and the notify job opens an issue
         print(f"::error::SPEND CAP REACHED, nothing sent: {exc}. The limit is set well above real spend "
               f"(cap_usd_per_run in src/usajobs_weekly/prompts.yaml), so find out why the run cost that much before "
               f"rerunning (--cap raises it for one run).", file=sys.stderr)
         return CAP_EXIT
-    log({"claude_spend": llm.LEDGER.as_dict()})
+    from topic_mail import retry_waited
+    log({"claude_spend": llm.LEDGER.as_dict(), "retry_waited_s": round(retry_waited(), 1), "llm_checks": {k: c.summary() | {"notes": c.notes} for k, c in checks.items()}})
     for k, e in built:
         if e is None:
             continue
         (a.out / f"{week}_{k}.md").write_text(e["subject"] + "\n\n" + e["body"])
         print(json.dumps({"topic": e["topic"], "count": e["count"], "file": str(a.out / f"{week}_{k}.md")}))
+        if a.mode == "send" and not e["count"] and checks[k].problems:
+            # nothing to send, but built on failed calls or fetches: not a quiet week
+            print(f"HELD {k}: nothing to send, but " + " | ".join(checks[k].problems), file=sys.stderr)
+            held = True
         if a.mode != "dry-run" and e["count"]:
             from topic_mail import send
             subject = (T["example_prefix"] if a.example else "") + e["subject"]
             edition = e["edition"] + ("-example" if a.example else "")
-            r = send(e["topic"], subject[:250], e["body"], edition=edition, mode=a.mode,
-                     preview_to=a.preview_to or None)
+            try:
+                r = send(e["topic"], subject[:250], e["body"], edition=edition, mode=a.mode,
+                         preview_to=a.preview_to or None, llm=checks[k])
+            except HeldSend as exc:   # draft saved; the other topics still go, and the run fails at the end
+                print(f"HELD {k}: {exc}", file=sys.stderr)
+                held = True
+                continue
             print(json.dumps({"topic": e["topic"], **{x: r.get(x) for x in ("action", "id", "status")}}))
             if a.mode == "send" and not a.example and posts.was_sent(r):
                 p = posts.write_post(Path("."), e["topic"], k, e["edition"], e["subject"], e["body"])
                 print(json.dumps({"post": str(p)}))
     if held:
-        print("HELD: the scheduled send was saved as drafts (live check failed or data looks incomplete; see above); "
-              "failing the run", file=sys.stderr)
+        print("HELD: the scheduled send was saved as drafts (live check failed, data looks incomplete, or a model "
+              "call failed or too many postings couldn't be read; see above); failing the run", file=sys.stderr)
         return HELD_EXIT
     return 0
 

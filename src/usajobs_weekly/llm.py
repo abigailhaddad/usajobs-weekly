@@ -17,6 +17,17 @@ characters a token, plus max_tokens of output) and refuses if that could take th
 real cost from the response's usage is added up. Either way CapReached is raised: run.main builds every topic before
 it writes or sends any, so it stops before anything is drafted, sent, posted or saved, and exits 4; the workflow step
 fails and the notify job opens an issue. No partial email.
+
+What holds a topic's send (rule revised 2026-12-05, topic-mail 0.6.0): a call that fails after the client's retries
+(an outage, an overload, a key out of credit), a missing key, a whole source that can't be read. Most calls raise out
+of _parse and stop the run before anything is sent; the ones that fall back instead (the note-shortening retry here,
+the subject in subject.py) record the failure with failed(), in CHECK, the topic_mail.LLMCheck of the topic being
+built (run.build sets it), and run.main passes it to send(), which saves a draft instead of sending.
+What doesn't hold: one posting that breaks on the usajobs.gov side (its live page won't fetch: item_failed) or one
+posting the model refuses or gives no usable answer for (NoUsableAnswer, recorded with refused()). Those postings are
+left out or listed without a line, as before, and logged in the run's llm_checks (LLMCheck.notes). They hold only
+when more than half of the postings the topic tried to read fail (items() is the denominator, set by each topic).
+A note the pipeline's own checks reject is not a failure.
 """
 from __future__ import annotations
 
@@ -27,7 +38,6 @@ from typing import Literal, NamedTuple
 
 import yaml
 
-import anthropic
 from pydantic import BaseModel, create_model
 
 CONFIG = yaml.safe_load(Path(__file__).with_name("prompts.yaml").read_text(encoding="utf-8"))
@@ -86,6 +96,38 @@ class Ledger:
 
 
 LEDGER = Ledger()
+CHECK = None   # the topic being built's topic_mail.LLMCheck (run.build sets it); None outside a run
+
+
+def failed(what: str, exc) -> None:
+    """Record an API call that failed after its retries and that the caller falls back from, so the topic's send is
+    held (CHECK; no-op outside a run)."""
+    if CHECK is not None:
+        CHECK.failed(what, exc)
+
+
+def item_failed(what: str, why) -> None:
+    """One posting that broke on the usajobs.gov side (its live page won't fetch): logged; holds only past half of
+    items() (no-op outside a run)."""
+    if CHECK is not None:
+        CHECK.item_failed(what, why)
+
+
+def refused(what: str, why) -> None:
+    """One posting the model refused or gave no usable answer for: counts as an item failure, not an API failure."""
+    if CHECK is not None:
+        CHECK.refused(what, str(why))
+
+
+def items(n: int) -> None:
+    """Add n postings the topic being built tried to read: the denominator for item_failed and refused."""
+    if CHECK is not None:
+        CHECK.items(n)
+
+
+class NoUsableAnswer(RuntimeError):
+    """The call worked but the model refused, or returned nothing that parses. For one posting that is a refusal
+    (refused()); a call that covers a whole topic (synthesis, classify, bad_titles) still stops the run."""
 
 _client = None
 
@@ -93,7 +135,8 @@ _client = None
 def client():
     global _client
     if _client is None:
-        _client = anthropic.Anthropic()
+        from topic_mail import anthropic_client   # retries overloads and rate limits for minutes (waits 2 to 120 s)
+        _client = anthropic_client()
     return _client
 
 
@@ -117,7 +160,9 @@ def _parse(model_cls, system: str, user: str, effort: str, max_tokens: int = 400
         output_config={"effort": effort}, output_format=model_cls, **({} if model else FALLBACK))
     LEDGER.add(m, r.usage, what)                                 # CapReached once the run's total passes the limit
     if r.stop_reason == "refusal" or r.parsed_output is None:
-        raise RuntimeError(f"no usable answer (stop_reason={r.stop_reason})")
+        raise NoUsableAnswer(f"no usable answer (stop_reason={r.stop_reason})")
+    if CHECK is not None:
+        CHECK.ok()
     return r.parsed_output
 
 
@@ -579,7 +624,12 @@ def item_note(title: str, agency: str, text: str, log=None) -> str | None:
     user = f"Title: {title}\nAgency: {agency}\n\nAnnouncement:\n{text[:12000]}"
     tries = []
     for attempt in (1, 2):
-        n = _parse(ItemNote, NOTE_SYSTEM, user, effort="low", max_tokens=1500)
+        try:
+            n = _parse(ItemNote, NOTE_SYSTEM, user, effort="low", max_tokens=1500)
+        except NoUsableAnswer as exc:   # one posting the model refused: listed without a line, logged
+            refused(f"note for {title}", exc)
+            tries.append({"no_usable_answer": str(exc)})
+            break
         problems = note_problems(n.note, n.quote, title, agency, text)
         tries.append({"note": n.note, "problems": problems})
         if not problems:
@@ -589,8 +639,13 @@ def item_note(title: str, agency: str, text: str, log=None) -> str | None:
                 short = shorten_note(n.note)
             except CapReached:   # the spending limit stops the run (run.main)
                 raise
-            except Exception as exc:   # the retry is a nicety: a failed call leaves the job without a line
+            except NoUsableAnswer as exc:   # one refusal: the job is listed without a line; logged, holds only past half
+                tries.append({"shorten": f"no usable answer: {exc}"})
+                refused(f"shorten note for {title}", exc)
+                break
+            except Exception as exc:   # the job is listed without a line in the draft; an API failure holds the send
                 tries.append({"shorten": f"not tried: {type(exc).__name__}"})
+                failed(f"shorten note for {title}", exc)
                 break
             p2 = note_problems(short, n.quote, title, agency, text)
             tries.append({"shorter": short, "problems": p2})
@@ -642,11 +697,15 @@ def bad_titles(titles: list[str], k: int) -> list[BadTitle]:
 
 
 def plain_title(title: str, duties: str) -> PlainTitle | None:
-    """A plainer title backed by a quote found in the Duties section, or None."""
+    """A plainer title backed by a quote found in the Duties section, or None (also when the model refuses this one)."""
     if not duties.strip():
         return None
-    p = _parse(PlainTitle, PLAIN_TITLE_SYSTEM, f"Title: {title}\n\nDuties:\n{duties[:8000]}", effort="low",
-               max_tokens=800)
+    try:
+        p = _parse(PlainTitle, PLAIN_TITLE_SYSTEM, f"Title: {title}\n\nDuties:\n{duties[:8000]}", effort="low",
+                   max_tokens=800)
+    except NoUsableAnswer as exc:   # one posting the model refused: left out of the titles, logged
+        refused(f"plain title for {title}", exc)
+        return None
     plain = p.plain.strip().rstrip(".")
     if not plain or len(plain.split()) > 8 or not quote_in(p.quote, duties, min_len=15) or META.search(plain):
         return None
