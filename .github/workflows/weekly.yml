@@ -66,7 +66,7 @@ jobs:
         # fail after its retries, or more than half its postings couldn't be read (that topic held as a draft, the others
         # still go; topic_mail.LLMCheck; one posting's page or one refusal is logged, not held). Exit 4: the Claude spending limit was reached (run.CAP_EXIT): every topic is built before any is
         # sent, so nothing was drafted or sent; the step fails and the notify job opens an issue.
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@15335284bae4b61bf3212f8d4fb349de39259eed
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@afd5ffc1268f0646b2521dcafe2fdf4045a1b34c
         env:
           TOPICS: ${{ inputs.topics }}
           SCHEDULED: ${{ inputs.scheduled }}
@@ -111,7 +111,7 @@ jobs:
   notify:
     needs: week
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@15335284bae4b61bf3212f8d4fb349de39259eed
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@afd5ffc1268f0646b2521dcafe2fdf4045a1b34c
     permissions:
       issues: write
     with:
