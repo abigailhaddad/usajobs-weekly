@@ -48,9 +48,12 @@ def test_plain_title_needs_a_real_quote(monkeypatch):
 
 def test_test_postings_are_recognised():
     from usajobs_weekly import select as sel
-    df = pd.DataFrame({"positionTitle": ["KB Tasker", "Nurse", "FAMS-J BAND TESTING", "Test Control Officer"],
+    df = pd.DataFrame({"positionTitle": ["KB Tasker", "Nurse", "FAMS-J BAND TESTING", "Test Control Officer",
+                                         "2026.3 Release Smoke Testing - Do Not Apply", "2026.3 Smoke Test - Do Not Apply"],
                        "text": [" Duties Help This is a test announcement. Please do not apply. Requirements Help x",
                                 " Duties Help Provides care. Requirements Help x",
                                 " Duties Help Air marshal duties. Requirements Help x",
-                                " Duties Help Reviews testing practices to develop procedures. Requirements Help x"]})
-    assert sel.test_postings(df).tolist() == [True, False, True, False]
+                                " Duties Help Reviews testing practices to develop procedures. Requirements Help x",
+                                " Duties Help Supervises staff. Requirements Help x",
+                                " Duties Help Researches markets. Requirements Help x"]})
+    assert sel.test_postings(df).tolist() == [True, False, True, False, True, True]

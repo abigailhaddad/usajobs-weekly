@@ -412,7 +412,7 @@ def unknown_window(df: pd.DataFrame, min_grade: int = BLINK_MIN_GRADE) -> pd.Dat
 # Test postings agencies put up while setting up USA Staffing / USA Hire (checked 2026-11-27 over Sep 28 –
 # Nov 22, 2026). They are public on USAJobs but aren't jobs, so no topic lists them.
 _TEST_DUTIES = re.compile(r"Testing USA Hire batteries|This is a test announcement|Please do not apply\.?\s*$|^\s*test\.?\s*$", re.I)
-_TEST_TITLE = re.compile(r"\bBAND TESTING\b", re.I)
+_TEST_TITLE = re.compile(r"\bBAND TESTING\b|\bDo Not Apply\b|\bSmoke Test", re.I)   # FCC "2026.3 Release Smoke Testing - Do Not Apply" (Dec 2026)
 
 
 def test_postings(df: pd.DataFrame) -> pd.Series:
