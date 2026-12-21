@@ -116,7 +116,7 @@ prompts:
     short: |-
       These are GS-14-and-up federal jobs that were open for applications 1 day or less. Lead: what kinds of jobs closed this fast and at which agencies. Top item: one specific example (title, agency, place, what the person will do in plain words). Do not say how long the posting was open in the top item: the list line shown above it already says that (the code rejects a top item that does).
     weird: |-
-      These are federal jobs in rarely posted occupations. Lead: what makes this week's set odd, in words. Top item: the oddest job, with its title, agency, place and what the person actually does, in plain words. No numbers.
+      These are federal jobs in rarely posted occupations. Lead: one sentence that is true of every job in the list, or that names two or three of them as examples of the kinds in it ("among them, a ship pilot and a locomotive engineer"); never a theme that only some of them share (Dec 7 week: "Jobs that keep big machines moving" headed a multimedia specialist and a cyber deputy branch chief). Top item: the oddest job, with its title, agency, place and what the person actually does, in plain words. No numbers.
     edits: |-
       These are the federal job postings with the most copyediting errors this week, with the errors found in each. Lead: what kinds of errors they are and where they come from (text copied into many postings, or one posting's own). Top item: one striking or funny error, with its fix and the job it is in, without quotation marks.
   classify: |-

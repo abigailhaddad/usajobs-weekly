@@ -63,9 +63,14 @@ def _word(w: str, first: bool, in_parens: bool, words: set[str]) -> str:
     return low[:1].upper() + low[1:]
 
 
+POSTING_NUMBER = re.compile(r"\s*#\s*\d+\s*$")   # "Multimedia Specialist #5472": the Senate's own posting number
+
+
 def display_title(t) -> str:
-    """An all-caps title in title case, keeping acronyms and codes in capitals; any other title as written."""
-    s = str(t or "")
+    """An all-caps title in title case, keeping acronyms and codes in capitals; any other title as written. A
+    posting number at the end ("Multimedia Specialist #5472", the Senate's, Dec 7 week) is left off: the control
+    number on the line is the link to the posting."""
+    s = POSTING_NUMBER.sub("", str(t or "")) or str(t or "")
     if re.search(r"[a-z]", s) or not re.search(r"[A-Z]", s):
         return s
     from .edits import dictionary
