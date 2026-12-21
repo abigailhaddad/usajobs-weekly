@@ -282,6 +282,7 @@ HYPE = re.compile(r"\b(?:striking(?:ly)?|notabl[ey]|remarkabl[ey]|interesting(?:
 SPAN = re.compile(r"\bfrom\s+(?:the\s+)?[A-Z][\w.'&\-]*(?:\s+(?:of|and|the|for|on|[A-Z][\w.'&\-]*))*\s+to\s+(?:the\s+)?[A-Z]")
 QUOTED = re.compile(r"[\"“]([^\"”]+)[\"”]")
 CAPS = re.compile(r"[A-Z][\w&'./\-]*(?:\s+(?:(?:of|and|the|for|&|on|in|de)\s+)*[A-Z][\w&'./\-]*)*")
+CONNECTORS = {"of", "and", "the", "for", "&", "on", "in", "de"}   # the lowercase words CAPS lets inside a name
 ALWAYS_OK = {"usajobs", "gs", "january", "february", "march", "april", "may", "june", "july", "august",
              "september", "october", "november", "december"}
 
@@ -570,6 +571,11 @@ def names_missing(t: str, corpus: str, first_acronym: bool = False) -> list[str]
     for m in CAPS.finditer(t):
         words = m.group(0).strip(".'").split()
         if m.start() == len(t) - len(t.lstrip()) and words and not (first_acronym and re.fullmatch(r"[A-Z&]{2,}", words[0])):
+            words = words[1:]
+        # skipping the first word can leave a connector in front ("Leads the Command and Control" -> "the Command and
+        # Control"), which the posting need not have: DISA's "Chief, Command and Control (C2) and Intel Division"
+        # (895754700, senior-tech Dec 7 week) lost its note over the "the"
+        while words and words[0].lower() in CONNECTORS:
             words = words[1:]
         ph = re.sub(r"['’]s$", "", " ".join(words).strip(".'"))
         # a place joined on ("U.S. Coast Guard in Washington"): each side is its own name
