@@ -3,7 +3,7 @@
     usajobs-weekly --week 2026-11-16 --topics senior-tech,spc,short,usajobs-oddities --mode dry-run --out out/
 
 --mode dry-run writes the emails to --out and sends nothing; draft saves checked Buttondown drafts;
-send sends. The LLM steps need ANTHROPIC_API_KEY (or an `ant auth login` profile); --no-llm skips them
+send sends; send-saved sends the drafts already saved for the week, unchanged. The LLM steps need ANTHROPIC_API_KEY (or an `ant auth login` profile); --no-llm skips them
 (no openings or notes; the oddities email is then a preview with count 0, so it is never sent that way).
 
 Each topic gets its own topic_mail.LLMCheck (llm.CHECK while it is built), passed to send(). A send is held (draft
@@ -20,6 +20,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +63,36 @@ def unsent(keys: list[str], week: dt.date) -> list[str]:
         else:
             out.append(k)
     return out
+
+
+def send_saved(keys: list[str], week: dt.date) -> int:
+    """Send the drafts already saved in Buttondown for this week, exactly as they are, and save each as a post.
+    For a week that was held and then checked by hand. Nothing is built. Every topic must have one draft (or be
+    sent already) before the first one goes."""
+    from topic_mail import core
+    key = os.environ["BUTTONDOWN_API_KEY"]
+    emails = []
+    for k in keys:
+        tag, edition = TOPICS[k]["tag"], week.isoformat()
+        found = core.find_edition(tag, edition, key)
+        done = [e for e in found if e.get("status") in core.DONE]
+        drafts = [e for e in found if e.get("status") == "draft"]
+        if not done and (len(found) != 1 or len(drafts) != 1):
+            raise core.TopicMailError(f"{k}: expected one draft for {edition}, found "
+                                      f"{[e.get('status') for e in found]}; nothing was sent")
+        email = core._get(key, f"{core.API}/emails/{(done or drafts)[0]['id']}")
+        if not done:
+            core._check_stored(email, core.topic_tag_id(tag, key), tag, edition)
+        emails.append((k, tag, edition, email, bool(done)))
+    for k, tag, edition, email, already in emails:
+        when = email.get("publish_date") if already else None
+        if not already:
+            core._write(key, "PATCH", f"{core.API}/emails/{email['id']}", {"status": "about_to_send"}, live=True)
+        body = re.sub(r"\A<!--\s*buttondown-editor-mode:[^>]*-->\s*", "", email["body"])
+        p = posts.write_post(Path("."), tag, k, edition, email["subject"], body, sent_at=when)
+        print(json.dumps({"topic": tag, "id": email["id"], "subject": email["subject"],
+                          "action": "already sent" if already else "sent", "post": str(p)}))
+    return 0
 
 
 def log(x) -> None:
@@ -438,7 +469,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="usajobs-weekly")
     ap.add_argument("--week", help="Monday the week starts (default: last full week)")
     ap.add_argument("--topics", default=",".join(TOPICS))
-    ap.add_argument("--mode", choices=["dry-run", "draft", "send"], default="dry-run")
+    ap.add_argument("--mode", choices=["dry-run", "draft", "send", "send-saved"], default="dry-run")
     ap.add_argument("--out", type=Path, default=Path("out"))
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--preview-to", action="append", default=[])
@@ -454,7 +485,7 @@ def main(argv=None) -> int:
     week = dt.date.fromisoformat(a.week) if a.week else last_full_week(dt.date.today())
     if week.weekday() != 0:
         ap.error("--week must be a Monday")
-    if not a.no_llm and not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+    if a.mode != "send-saved" and not a.no_llm and not os.environ.get("ANTHROPIC_API_KEY", "").strip():
         ap.error("ANTHROPIC_API_KEY is empty; set it, or pass --no-llm")
     keys = [k.strip() for k in a.topics.split(",") if k.strip()]
     for k in keys:
@@ -462,6 +493,8 @@ def main(argv=None) -> int:
             ap.error(f"unknown topic {k}; known: {', '.join(TOPICS)}")
     if a.no_live_check and a.mode != "dry-run":
         ap.error("--no-live-check is for dry runs only; drafts and sends are always checked against usajobs.gov")
+    if a.mode == "send-saved":
+        return send_saved(keys, week)
     if a.mode == "send" and not a.example:
         keys = unsent(keys, week)
         if not keys:

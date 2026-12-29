@@ -22,9 +22,9 @@ on:
         description: "Comma-separated topics"
         default: "senior-tech,spc,short,usajobs-oddities"
       mode:
-        description: "dry-run writes files only; draft saves Buttondown drafts; send emails subscribers"
+        description: "dry-run writes files only; draft saves Buttondown drafts; send emails subscribers; send-saved emails the saved drafts unchanged"
         type: choice
-        options: [dry-run, draft, send]
+        options: [dry-run, draft, send, send-saved]
         default: dry-run
       example:
         description: "Example: save labelled drafts and email a test copy to the PREVIEW_TO secret only (overrides mode)"

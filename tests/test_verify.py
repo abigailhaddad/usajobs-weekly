@@ -1,6 +1,8 @@
 """The pre-send live-page check, on real usajobs.gov pages saved 2026-11-27 (scripts removed)."""
 from pathlib import Path
 
+import pytest
+
 from usajobs_weekly import verify
 
 F = Path(__file__).parent / "fixtures"
@@ -352,3 +354,30 @@ def test_a_rerun_after_a_sent_edition_writes_what_buttondown_has(monkeypatch, tm
     assert run.main(["--week", "2026-11-16", "--topics", "short", "--mode", "send", "--out", str(tmp_path / "out")]) == 0
     post = (tmp_path / "posts" / "short" / "2026-11-16.md").read_text()
     assert 'subject: "What readers got"' in post and "Text that went out" in post and "sent_at: 2026-11-24T14:00:00Z" in post
+
+
+def test_send_saved_sends_the_drafts_as_they_are(monkeypatch, tmp_path):
+    """send-saved builds nothing: it sends each week's saved draft and writes it as a post; a missing draft stops
+    the run before anything goes."""
+    import topic_mail
+    from topic_mail import core
+    from usajobs_weekly import run
+
+    drafts = {run.TOPICS[k]["tag"]: {"id": k, "status": "draft", "subject": f"S {k}",
+                                     "body": "<!-- buttondown-editor-mode: plaintext -->\nBody"}
+              for k in ("short", "spc")}
+    sent = []
+    monkeypatch.setenv("BUTTONDOWN_API_KEY", "test")
+    monkeypatch.setattr(core, "find_edition", lambda tag, edition, key: [drafts[tag]] if tag in drafts else [])
+    monkeypatch.setattr(core, "_get", lambda key, url: next(d for d in drafts.values() if url.endswith(d["id"])))
+    monkeypatch.setattr(core, "topic_tag_id", lambda tag, key: "tag")
+    monkeypatch.setattr(core, "_check_stored", lambda *a: None)
+    monkeypatch.setattr(core, "_write", lambda key, method, url, payload, live=False: sent.append((url, payload)))
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(topic_mail.core.TopicMailError):
+        run.main(["--week", "2026-12-21", "--topics", "short,senior-tech", "--mode", "send-saved"])
+    assert not sent
+    assert run.main(["--week", "2026-12-21", "--topics", "short,spc", "--mode", "send-saved"]) == 0
+    assert [p for _, p in sent] == [{"status": "about_to_send"}] * 2
+    post = (tmp_path / "posts" / "short" / "2026-12-21.md").read_text()
+    assert "S short" in post and "buttondown-editor-mode" not in post
